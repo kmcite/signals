@@ -1,7 +1,7 @@
-import 'package:signals/src/surface/surface.dart';
-
-export 'src/surface/surface.dart';
-
+import 'dart:async';
+import 'package:signals/computed.dart';
+import 'package:signals/signal.dart';
+export 'signal_consumer.dart';
 extension SignalExtension<T> on Signal<T?> {
   R choose<R>(R ifNull, R ifNotNull) {
     final value = this();
@@ -29,7 +29,7 @@ extension BoolExtension on bool {
 
 extension BoolSignalExtension on Signal<bool> {
   T choose<T>(T ifTrue, T ifFalse) => this() ? ifTrue : ifFalse;
-  void toggle() => this(!this());
+  void toggle() => this((val) => !val);
 }
 
 extension BoolComputedExtension on Computed<bool> {
@@ -66,11 +66,31 @@ extension BoolNullableSignalExtension on Signal<bool?> {
   /// tristate behavoir
   void toggle() {
     if (this() == null) {
-      this(false);
+      this((_) => false);
     } else if (this()!) {
-      this(!this()!);
+      this((_) => !this()!);
     } else {
-      this(null);
+      this((_) => null);
     }
   }
+}
+
+const kSpacing = 8.0;
+
+/// Global factories for ergonomic functional syntax
+Signal<T> signal<T>(T value) => Signal(value);
+Signal<T?> nullSignal<T>() => signal<T?>(null);
+Signal<List<T>> listSignal<T>([List<T>? initial]) =>
+    signal(initial ?? const []);
+Signal<Map<K, V>> mapSignal<K, V>([Map<K, V>? initial]) =>
+    signal(initial ?? const {});
+Signal<DateTime> dateSignal([DateTime? initial]) =>
+    signal(initial ?? DateTime.now());
+
+Computed<T> computed<T>(T Function() compute) => Computed(compute);
+
+Signal<T> streamSignal<T>(Stream<T> stream, T initialValue) {
+  final streamingSignal = signal<T>(initialValue);
+  stream.listen((value) => streamingSignal.value = value);
+  return streamingSignal;
 }

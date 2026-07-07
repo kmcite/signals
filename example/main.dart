@@ -1,22 +1,67 @@
 import 'package:flutter/material.dart';
-import 'lib/router.dart';
+import 'package:signals/signals.dart';
 
-void main() {
-  runApp(SignalsExampleApp());
-}
+class CounterPage extends StatelessWidget {
+  const CounterPage({super.key});
 
-class SignalsExampleApp extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
-    return MaterialApp(
-      debugShowCheckedModeBanner: false,
-      title: 'Signals Examples Dashboard',
-      theme: ThemeData(
-        primarySwatch: Colors.blue,
-        visualDensity: VisualDensity.adaptivePlatformDensity,
+    return const Scaffold(
+      body: Center(
+        child: CounterView(),
       ),
-      initialRoute: '/',
-      onGenerateRoute: AppRouter.generateRoute,
+    );
+  }
+}
+
+class CounterView extends SignalConsumer {
+  const CounterView({super.key});
+
+  static final counter = signal(0);
+
+  static final doubled = computed(
+    () => counter.value * 2,
+  );
+
+  static final isEven = computed(
+    () => counter.value.isEven,
+  );
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Text(
+          "Counter: ${counter.value}",
+          style: const TextStyle(fontSize: 32),
+        ),
+
+        Text(
+          "Doubled: ${doubled.value}",
+        ),
+
+        Text(
+          isEven.value ? "Even" : "Odd",
+        ),
+
+        const SizedBox(height: 16),
+
+        FilledButton(
+          onPressed: () => counter.value--,
+          child: const Text("-"),
+        ),
+
+        FilledButton(
+          onPressed: () => counter.value++,
+          child: const Text("+"),
+        ),
+
+        FilledButton(
+          onPressed: () => counter.value = 0,
+          child: const Text("Reset"),
+        ),
+      ],
     );
   }
 }
