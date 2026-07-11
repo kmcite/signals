@@ -1,7 +1,9 @@
 import 'dart:async';
-import 'package:signals/computed.dart';
 import 'package:signals/signal.dart';
+import 'package:signals/computed.dart';
+export 'package:signals/computed.dart';
 export 'signal_consumer.dart';
+
 extension SignalExtension<T> on Signal<T?> {
   R choose<R>(R ifNull, R ifNotNull) {
     final value = this();
