@@ -1,14 +1,13 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 
 import 'effect.dart';
-import 'tracking.dart';
+import 'subscriber.dart';
 
 /// ===============================================================
-/// 7. FLUTTER INTEGRATION (SignalConsumer)
+/// FLUTTER INTEGRATION (SignalConsumer)
 /// ===============================================================
 
-/// A powerful alternative to StatefulWidget that automatically tracks
-/// signal reads and rebuilds the UI surgically.
 abstract class SignalConsumer extends StatefulWidget {
   const SignalConsumer({super.key});
 
@@ -16,7 +15,8 @@ abstract class SignalConsumer extends StatefulWidget {
   void init(BuildContext context) {}
 
   /// Called once when the widget is removed from the tree.
-  void dispose(BuildContext context) {}
+  /// Note: Context is not available here as the widget is unmounted.
+  void dispose() {}
 
   /// Builds the UI. Any Signals read inside this method are automatically tracked.
   Widget build(BuildContext context);
@@ -32,14 +32,16 @@ class _SignalConsumerState extends State<SignalConsumer> {
   void initState() {
     super.initState();
 
-    // Delayed instantiation optimizes memory by guaranteeing it only builds
-    // when the framework mounts the widget.
     _effect = Effect(
       _markNeedsBuild,
-      debugLabel: 'Widget-${widget.runtimeType}',
+      debugLabel: '${widget.runtimeType}',
     );
 
-    widget.init(context);
+    // FIX: Ensure the widget is still mounted before executing init logic.
+    scheduleMicrotask(() {
+      if (!mounted) return;
+      widget.init(context);
+    });
   }
 
   void _markNeedsBuild() {
@@ -49,7 +51,8 @@ class _SignalConsumerState extends State<SignalConsumer> {
   @override
   void dispose() {
     _effect.unsubscribe();
-    widget.dispose(context);
+    // FIX: dispose no longer relies on context, preventing access after unmount.
+    widget.dispose();
     super.dispose();
   }
 

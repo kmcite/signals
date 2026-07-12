@@ -1,20 +1,93 @@
-import 'package:signals/effect.dart';
+import 'dart:async' show FutureOr;
 
 import 'computed.dart';
+import 'effect.dart';
 import 'signal.dart';
 
-/// ===============================================================
-/// 1. OBSERVER API (Telemetry & Logging)
-/// ===============================================================
+/// EVENTS
 
-/// Interface to hook into the reactivity engine's lifecycle events.
-/// Useful for dev-tools, analytics, or debugging. Set to [null] in
-/// production for zero-overhead performance.
-abstract interface class SignalObserver {
-  void onSignalUpdated(Signal signal, Object? newValue);
-  void onComputedDirty(Computed computed);
-  void onComputedEvaluated(Computed computed, Object? newValue);
-  void onEffectTriggered(Effect effect, {required bool isDeferred});
-  void onBatchStarted(int depth);
-  void onBatchEnded(int depth, int flushedCount);
+sealed class SignalEvents {
+  const SignalEvents();
 }
+
+class SignalCreated extends SignalEvents {
+  final Signal signal;
+  const SignalCreated(this.signal);
+}
+
+class SignalUpdated extends SignalEvents {
+  final Signal signal;
+  final Object? newValue;
+
+  const SignalUpdated(this.signal, this.newValue);
+}
+
+class ComputedIsTriggeredDirty extends SignalEvents {
+  final Computed computed;
+
+  const ComputedIsTriggeredDirty(this.computed);
+}
+
+class ComputedBeingEvaluated extends SignalEvents {
+  final Computed computed;
+  final Object? newValue;
+  const ComputedBeingEvaluated(this.computed, this.newValue);
+}
+
+class EffectTriggered extends SignalEvents {
+  final Effect effect;
+  final bool isDeferred;
+  const EffectTriggered(this.effect, {this.isDeferred = false});
+}
+
+class BatchStarted extends SignalEvents {
+  final int depth;
+  const BatchStarted(this.depth);
+}
+
+class BatchEnded extends SignalEvents {
+  final int depth;
+  final int flushedCount;
+
+  const BatchEnded(this.depth, this.flushedCount);
+}
+
+typedef EventHandler<T> = FutureOr<void> Function(T event);
+
+mixin class EventMixin<E extends Object> {
+  final Map<Type, EventHandler<Object>> _handlers = {};
+
+  /// Registers a handler for a event type.
+  ///
+  /// Example:
+  /// on<LoginEvent>(_login);
+  /// on<RefreshEvent>(_refresh);
+  void on<T extends E>(EventHandler<T> handler) {
+    final type = T;
+
+    assert(
+      !_handlers.containsKey(type),
+      'A handler for $type has already been registered.',
+    );
+
+    _handlers[type] = (event) => handler(event as T);
+  }
+
+  /// Dispatches a event.
+  ///
+  /// Example:
+  /// controller(LoginEvent());
+  Future<void> call(E event) async {
+    final handler = _handlers[event.runtimeType];
+
+    if (handler == null) {
+      throw UnsupportedError(
+        'No handler registered for ${event.runtimeType}.',
+      );
+    }
+
+    await handler(event);
+  }
+}
+
+abstract class SignalObserver with EventMixin<SignalEvents> {}

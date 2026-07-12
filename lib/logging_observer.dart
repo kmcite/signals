@@ -1,46 +1,38 @@
 import 'package:flutter/foundation.dart';
-import 'package:signals/effect.dart';
-
-import 'computed.dart';
-import 'signal.dart';
 import 'signal_observer.dart';
 
 /// A concrete implementation of [SignalObserver] for minimal console logging.
-class LoggingSignalObserver implements SignalObserver {
-  const LoggingSignalObserver();
-
-  @override
-  void onSignalUpdated(Signal signal, Object? newValue) {
-    debugPrint(
-      '⚡ Signal(${signal.debugLabel ?? 'unnamed'}) updated -> $newValue',
-    );
-  }
-
-  @override
-  void onComputedDirty(Computed computed) {
-    debugPrint('🔄 Computed(${computed.debugLabel ?? 'unnamed'}) marked dirty');
-  }
-
-  @override
-  void onComputedEvaluated(Computed computed, Object? newValue) {
-    debugPrint(
-      '⚙️ Computed(${computed.debugLabel ?? 'unnamed'}) re-evaluated: $newValue',
-    );
-  }
-
-  @override
-  void onEffectTriggered(Effect effect, {required bool isDeferred}) {
-    final status = isDeferred ? 'deferred to batch' : 'triggered immediately';
-    debugPrint('🔔 Effect(${effect.debugLabel ?? 'unnamed'}) $status.');
-  }
-
-  @override
-  void onBatchStarted(int depth) {
-    debugPrint('📦 Batch started (Depth: $depth)');
-  }
-
-  @override
-  void onBatchEnded(int depth, int flushedCount) {
-    debugPrint('🚀 Batch ended. Flushed $flushedCount effects.');
+class LoggingSignalObserver extends SignalObserver {
+  LoggingSignalObserver() {
+    on<SignalCreated>((s) {
+      debugPrint(
+        '[CREATED ][${s.signal.debugLabel ?? 'NO-NAME'}][${s.signal.value}]',
+      );
+    });
+    on<SignalUpdated>((s) {
+      debugPrint(
+        '[UPDATED ][${s.signal.debugLabel ?? 'NO-NAME'}][${s.signal.value}]',
+      );
+    });
+    on<ComputedIsTriggeredDirty>((s) {
+      debugPrint(
+        '[MARKED  ][${s.computed.debugLabel ?? 'NO-NAME'}]',
+      );
+    });
+    on<ComputedBeingEvaluated>((s) {
+      debugPrint(
+        '[COMPUTED][${s.computed.debugLabel ?? 'NO-NAME'}][EVALUATED]${s.newValue}',
+      );
+    });
+    on<EffectTriggered>((s) {
+      final status = s.isDeferred ? 'BATCHING' : 'TRIGGERED';
+      debugPrint('[EFFECT  ][${s.effect.debugLabel ?? 'NO-NAME'}][$status]');
+    });
+    on<BatchStarted>((s) {
+      debugPrint('[STARTED ][BATCH][${s.depth} DEPTH]');
+    });
+    on<BatchEnded>((s) {
+      debugPrint('[ENDED   ][BATCH][${s.flushedCount} AFFECTED]');
+    });
   }
 }

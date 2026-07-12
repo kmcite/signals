@@ -1,8 +1,7 @@
-
 import 'observable.dart';
 
 /// ===============================================================
-/// 2. CORE GRAPH TRACKING & BATCHING ENGINE
+/// CORE GRAPH TRACKING & BATCHING ENGINE
 /// ===============================================================
 
 /// Represents any node that reacts to an [Observable]
@@ -20,4 +19,3 @@ void trackDependency(Observable dependency) {
     currentSubscriber!.dependencies.add(dependency);
   }
 }
-

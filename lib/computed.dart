@@ -1,7 +1,7 @@
-
 import 'observable.dart';
 import 'signal.dart';
-import 'tracking.dart';
+import 'signal_observer.dart';
+import 'subscriber.dart';
 
 /// ===============================================================
 /// 4. Computed (Observable AND Subscriber)
@@ -21,7 +21,7 @@ class Computed<T> extends Observable<T> implements Subscriber {
   void markDirty() {
     if (_isDirty) return;
     _isDirty = true;
-    Signal.observer?.onComputedDirty(this);
+    Signal.observer?.call(ComputedIsTriggeredDirty(this));
     notifySubscribers(); // Cascade dirtiness down the graph
   }
 
@@ -49,7 +49,7 @@ class Computed<T> extends Observable<T> implements Subscriber {
 
       try {
         _cachedValue = _computeCallback();
-        Signal.observer?.onComputedEvaluated(this, _cachedValue);
+        Signal.observer?.call(ComputedBeingEvaluated(this, _cachedValue));
         _isDirty = false;
       } finally {
         currentSubscriber = previousSubscriber;

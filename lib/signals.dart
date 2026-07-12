@@ -9,15 +9,16 @@ export 'observable.dart';
 export 'signal_consumer.dart';
 export 'signal_observer.dart';
 export 'signal.dart';
-export 'tracking.dart';
+export 'subscriber.dart';
 
 /// ===============================================================
-/// 2. Observable Extensions (Works for BOTH Signal and Computed)
+/// Observable Extensions (Works for BOTH Signal and Computed)
 /// ===============================================================
 
 // 🛠️ FIX: Renamed to `whenNull` to avoid collision with `Observable<bool?>`
 extension NullableObservableExtension<T> on Observable<T?> {
-  R whenNull<R>(R ifNull, R ifNotNull) => value == null ? ifNull : ifNotNull;
+  R whenNull<R>(R ifNull, R ifNotNull(R value)) =>
+      value == null ? ifNull : ifNotNull(value! as R);
 }
 
 extension BoolObservableExtension on Observable<bool> {
@@ -33,7 +34,7 @@ extension BoolNullableObservableExtension on Observable<bool?> {
 }
 
 /// ===============================================================
-/// 3. Signal Mutation Extensions (State modifications)
+/// Signal Mutation Extensions (State modifications)
 /// ===============================================================
 
 extension BoolSignalExtension on Signal<bool> {
@@ -54,7 +55,7 @@ extension BoolNullableSignalExtension on Signal<bool?> {
 }
 
 /// ===============================================================
-/// 4. Global Factories & Constants
+/// Global Factories & Constants
 /// ===============================================================
 
 const kSpacing = 8.0;

@@ -1,8 +1,5 @@
 import 'package:flutter/material.dart';
-
-import 'observable.dart';
-import 'signal.dart';
-import 'tracking.dart';
+import 'package:signals/signals.dart';
 
 /// ===============================================================
 /// 6. EFFECT (The Sink)
@@ -21,9 +18,9 @@ class Effect implements Subscriber {
   void markDirty() {
     if (_batchDepth > 0) {
       _batchedEffects.add(this);
-      Signal.observer?.onEffectTriggered(this, isDeferred: true);
+      Signal.observer?.call(EffectTriggered(this, isDeferred: true));
     } else {
-      Signal.observer?.onEffectTriggered(this, isDeferred: false);
+      Signal.observer?.call(EffectTriggered(this, isDeferred: false));
       notify();
     }
   }
@@ -45,7 +42,7 @@ final _batchedEffects = <Effect>{};
 /// Groups multiple signal updates into a single UI rebuild or effect trigger.
 void batch(void Function() fn) {
   _batchDepth++;
-  Signal.observer?.onBatchStarted(_batchDepth);
+  Signal.observer?.call(BatchStarted(_batchDepth));
 
   try {
     fn();
@@ -56,7 +53,7 @@ void batch(void Function() fn) {
       final effectsToUpdate = _batchedEffects.toList(growable: false);
       _batchedEffects.clear();
 
-      Signal.observer?.onBatchEnded(_batchDepth, effectsToUpdate.length);
+      Signal.observer?.call(BatchEnded(_batchDepth, effectsToUpdate.length));
 
       for (final effect in effectsToUpdate) {
         effect.notify();

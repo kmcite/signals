@@ -8,7 +8,7 @@ import 'package:signals/signals.dart';
 void main() {
   // 1. TELEMETRY: Attach the observer before the app starts.
   // In production, simply remove this line for zero-overhead performance.
-  Signal.observer = const LoggingSignalObserver();
+  Signal.observer = LoggingSignalObserver();
 
   runApp(
     MaterialApp(
@@ -22,56 +22,42 @@ void main() {
 Stream<int> mockHeartRateStream() async* {
   int hr = 75;
   while (true) {
-    await Future.delayed(const Duration(seconds: 2));
+    await Future.delayed(const Duration(seconds: 1));
     hr += (DateTime.now().second % 5 == 0) ? 15 : -3; // Random spikes
     yield hr;
   }
 }
 
+final Signal<String?> patientName = nullSignal<String>(
+  debugLabel: 'patientName',
+);
+final Signal<bool> isDoctorOnCall = signal(false, debugLabel: 'isDoctorOnCall');
+final StreamSignal<int> heartRate = streamSignal(
+  mockHeartRateStream(),
+  75,
+  debugLabel: 'heartRate',
+);
+late final Computed<String> alertStatus = computed(() {
+  final hr = heartRate.value;
+  if (hr > 100) return 'CRITICAL: Tachycardia';
+  if (hr < 50) return 'CRITICAL: Bradycardia';
+  return 'STABLE';
+}, debugLabel: 'alertStatus');
+
+late final VoidCallback _criticalAlertUnsubscribe = alertStatus.subscribe((
+  status,
+) {
+  if (status.startsWith('CRITICAL') && !isDoctorOnCall.value) {
+    debugPrint('🚨 PAGING DOCTOR: Patient requires immediate attention!');
+  }
+});
+
 // 2. SIGNAL CONSUMER: Replaces StatefulWidget, tracking dependencies automatically
 class ICUPatientMonitorView extends SignalConsumer {
-  // ignore: prefer_const_constructors_in_immutables
-  ICUPatientMonitorView({super.key});
-
-  // 3. STATE DECLARATIONS: Local reactive state
-  late final Signal<String?> patientName;
-  late final Signal<bool> isDoctorOnCall;
-  late final StreamSignal<int> heartRate;
-  late final Computed<String> alertStatus;
-
-  late final VoidCallback _criticalAlertUnsubscribe;
+  const ICUPatientMonitorView({super.key});
 
   @override
-  void init(BuildContext context) {
-    // 4. FACTORIES: Initializing signals using your ergonomic globals
-    patientName = nullSignal<String>(debugLabel: 'patientName');
-    isDoctorOnCall = signal(false, debugLabel: 'isDoctorOnCall');
-
-    // 5. STREAM SIGNAL: Converting a live Dart Stream into a synchronous signal
-    heartRate = streamSignal(
-      mockHeartRateStream(),
-      75,
-      debugLabel: 'heartRate',
-    );
-
-    // 6. COMPUTED: Deriving state from multiple signals dynamically
-    alertStatus = computed(() {
-      final hr = heartRate.value;
-      if (hr > 100) return 'CRITICAL: Tachycardia';
-      if (hr < 50) return 'CRITICAL: Bradycardia';
-      return 'STABLE';
-    }, debugLabel: 'alertStatus');
-
-    // 7. EFFECTS (Manual Subscription): Firing logic outside the UI tree
-    _criticalAlertUnsubscribe = alertStatus.subscribe((status) {
-      if (status.startsWith('CRITICAL') && !isDoctorOnCall.value) {
-        debugPrint('🚨 PAGING DOCTOR: Patient requires immediate attention!');
-      }
-    });
-  }
-
-  @override
-  void dispose(BuildContext context) {
+  void dispose() {
     // Clean up streams and manual subscriptions to prevent memory leaks
     heartRate.dispose();
     _criticalAlertUnsubscribe();
@@ -93,7 +79,7 @@ class ICUPatientMonitorView extends SignalConsumer {
     // 9. EXTENSIONS: Using your custom functional helpers
     final displayName = patientName.whenNull(
       'No Patient Assigned',
-      patientName()!,
+      (value) => value,
     );
     final cardColor = isDoctorOnCall.choose(
       Colors.blue.shade50,
