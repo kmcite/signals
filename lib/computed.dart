@@ -1,61 +1,42 @@
-import 'package:signals/observable.dart';
-import 'package:signals/tracking.dart';
+import 'package:flutter/foundation.dart' show debugPrint;
 
+import 'observable.dart';
+import 'tracking.dart';
 
+/// Global flag to toggle minimal logging
+bool enableReactivityLogging = false;
 
 /// ===============================================================
-/// 3. Computed (Optimized Caching & Cleanup)
+/// 3. Computed (Observable AND Subscriber)
 /// ===============================================================
 
-class Computed<T> extends Observable<T> {
-  Computed(this._computeCallback);
+class Computed<T> extends Observable<T> implements Subscriber {
+  Computed(this._computeCallback, {super.debugLabel});
   final T Function() _computeCallback;
 
   @override
-  final listeners = <Listener>{};
-  @override
-  final computeds = <Computed>{};
-  final dependencies = <Trackable>{};
+  final dependencies = <Observable>{};
 
   late T _cachedValue;
   bool _isDirty = true;
 
   @override
-  void removeListener(Listener listener) {
-    listeners.remove(listener);
-    _checkCleanup();
+  void markDirty() {
+    if (_isDirty) return;
+    _isDirty = true;
+    if (enableReactivityLogging)
+      debugPrint('🔄 Computed(${debugLabel ?? 'unnamed'}) marked dirty');
+    notifySubscribers();
   }
 
   @override
-  void removeComputed(Computed computed) {
-    computeds.remove(computed);
-    _checkCleanup();
+  void onCleanupCheck() {
+    if (subscribers.isEmpty) clearDependencies();
   }
 
-  void _checkCleanup() {
-    if (listeners.isEmpty && computeds.isEmpty) {
-      cleanUpUpstreamConnections();
-    }
-  }
-
-  void invalidate() {
-    if (_isDirty) return;
-    _isDirty = true;
-
-    // Fast path: avoid allocating lists if empty. Use fixed-length arrays if not.
-    if (computeds.isNotEmpty) {
-      for (final c in computeds.toList(growable: false)) c.invalidate();
-    }
-    if (listeners.isNotEmpty) {
-      for (final l in listeners.toList(growable: false)) l.notify();
-    }
-
-    _checkCleanup();
-  }
-
-  void cleanUpUpstreamConnections() {
+  void clearDependencies() {
     for (final dep in dependencies) {
-      dep.removeComputed(this);
+      dep.removeSubscriber(this);
     }
     dependencies.clear();
   }
@@ -65,20 +46,20 @@ class Computed<T> extends Observable<T> {
     trackDependency(this);
 
     if (_isDirty) {
-      cleanUpUpstreamConnections();
+      clearDependencies();
 
-      final previousComputed = currentComputed;
-      final previousListener = currentListener;
-
-      currentComputed = this;
-      currentListener = null; // Decouples UI straight-line leaks
+      final previousSubscriber = currentSubscriber;
+      currentSubscriber = this;
 
       try {
         _cachedValue = _computeCallback();
+        if (enableReactivityLogging)
+          debugPrint(
+            '⚙️ Computed(${debugLabel ?? 'unnamed'}) re-evaluated: $_cachedValue',
+          );
         _isDirty = false;
       } finally {
-        currentComputed = previousComputed;
-        currentListener = previousListener;
+        currentSubscriber = previousSubscriber;
       }
     }
     return _cachedValue;
@@ -86,4 +67,3 @@ class Computed<T> extends Observable<T> {
 
   T call() => value;
 }
-

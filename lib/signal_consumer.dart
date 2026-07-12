@@ -5,6 +5,7 @@ import 'package:signals/tracking.dart';
 /// ===============================================================
 /// SignalConsumer Widget
 /// ===============================================================
+
 abstract class SignalConsumer extends StatefulWidget {
   const SignalConsumer({super.key});
   Widget build(BuildContext context);
@@ -16,7 +17,7 @@ abstract class SignalConsumer extends StatefulWidget {
 class _SignalConsumerState extends State<SignalConsumer> {
   late final _listener = Listener(() {
     if (mounted) setState(() {});
-  });
+  }, debugLabel: 'Widget-${widget.runtimeType}');
 
   @override
   void dispose() {
@@ -26,15 +27,15 @@ class _SignalConsumerState extends State<SignalConsumer> {
 
   @override
   Widget build(BuildContext context) {
-    _listener.unsubscribe(); // Reset tracking for this build phase
+    _listener.unsubscribe();
 
-    final previousListener = currentListener;
-    currentListener = _listener;
+    final previousSubscriber = currentSubscriber;
+    currentSubscriber = _listener;
 
     try {
       return widget.build(context);
     } finally {
-      currentListener = previousListener;
+      currentSubscriber = previousSubscriber;
     }
   }
 }

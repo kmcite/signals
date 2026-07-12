@@ -1,31 +1,47 @@
-import 'package:flutter/material.dart' show VoidCallback;
-import 'package:signals/tracking.dart';
+import 'package:flutter/foundation.dart' show VoidCallback;
+
+import 'tracking.dart';
 
 /// ===============================================================
-/// 2. Base Observable (Provides the Subscribe/Unsubscribe logic)
+/// 2. Base Observable
 /// ===============================================================
 
-abstract class Observable<T> implements Trackable {
+abstract class Observable<T> {
+  Observable({this.debugLabel});
+  final String? debugLabel;
+  final subscribers = <Subscriber>{};
+
   T get value;
 
-  /// Subscribes to changes outside of the UI lifecycle.
-  /// Returns a [VoidCallback] to easily unsubscribe.
+  void removeSubscriber(Subscriber sub) {
+    subscribers.remove(sub);
+    onCleanupCheck();
+  }
+
+  void onCleanupCheck() {}
+
+  void notifySubscribers() {
+    if (subscribers.isNotEmpty) {
+      for (final sub in subscribers.toList(growable: false)) {
+        sub.markDirty();
+      }
+    }
+  }
+
   VoidCallback subscribe(
     void Function(T value) callback, {
     bool fireImmediately = false,
   }) {
-    final listener = Listener(() => callback(value));
+    final listener = Listener(
+      () => callback(value),
+      debugLabel: '$debugLabel-sub',
+    );
 
-    // Manually register the dependency without leaking into the reactive graph
-    listeners.add(listener);
+    subscribers.add(listener);
     listener.dependencies.add(this);
 
-    // If it's a Computed, reading `value` primes the upstream connections
-    final _ = value;
-
-    if (fireImmediately) {
-      callback(value);
-    }
+    value;
+    if (fireImmediately) callback(value);
 
     return listener.unsubscribe;
   }
