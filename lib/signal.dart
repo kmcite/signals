@@ -1,18 +1,29 @@
 import 'package:signals/computed.dart';
+import 'package:signals/observable.dart';
 import 'package:signals/tracking.dart';
 
 /// ===============================================================
-/// Signal
+/// 4. Signal (Optimized State Holder)
 /// ===============================================================
-class Signal<T> {
+
+class Signal<T> extends Observable<T> {
   Signal(this._value);
   T _value;
 
+  @override
   final listeners = <Listener>{};
+  @override
   final computeds = <Computed>{};
 
+  @override
+  void removeListener(Listener listener) => listeners.remove(listener);
+
+  @override
+  void removeComputed(Computed computed) => computeds.remove(computed);
+
+  @override
   T get value {
-    trackDependency(listeners, computeds, this);
+    trackDependency(this);
     return _value;
   }
 
@@ -20,16 +31,18 @@ class Signal<T> {
     if (_value == newValue) return;
     _value = newValue;
 
-    // Snapshot to avoid concurrent modification leaks during cascading updates
-    for (final computed in computeds.toList()) {
-      computed.invalidate();
+    // Fast path & memory efficiency: Fixed length lists prevent ConcurrentModificationError
+    // while keeping memory allocations to the absolute minimum.
+    if (computeds.isNotEmpty) {
+      for (final c in computeds.toList(growable: false)) c.invalidate();
     }
-    for (final listener in listeners.toList()) {
-      listener.notify();
+    if (listeners.isNotEmpty) {
+      for (final l in listeners.toList(growable: false)) l.notify();
     }
   }
 
   T call([T Function(T)? updater]) =>
       updater != null ? value = updater(_value) : value;
+
   void set(T value) => this.value = value;
 }

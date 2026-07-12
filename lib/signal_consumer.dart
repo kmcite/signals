@@ -26,7 +26,7 @@ class _SignalConsumerState extends State<SignalConsumer> {
 
   @override
   Widget build(BuildContext context) {
-    _listener.unsubscribe();
+    _listener.unsubscribe(); // Reset tracking for this build phase
 
     final previousListener = currentListener;
     currentListener = _listener;

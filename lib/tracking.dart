@@ -1,35 +1,39 @@
 import 'package:flutter/widgets.dart';
 import 'package:signals/computed.dart';
 
-/// Dynamic context trackers for reactive runtime discovery
+/// ===============================================================
+/// 1. Core Interfaces & Tracking (Optimized for AOT Compilation)
+/// ===============================================================
+
+/// Replaces `dynamic` to allow Dart's AOT compiler to optimize memory and speed.
+abstract class Trackable {
+  Set<Listener> get listeners;
+  Set<Computed> get computeds;
+  void removeListener(Listener listener);
+  void removeComputed(Computed computed);
+}
+
+/// Dynamic context trackers
 Listener? currentListener;
 Computed? currentComputed;
 
-void trackDependency(
-  Set<Listener> listeners,
-  Set<Computed> computeds,
-  dynamic dependency,
-) {
-  if (currentListener != null && listeners.add(currentListener!)) {
+void trackDependency(Trackable dependency) {
+  if (currentListener != null && dependency.listeners.add(currentListener!)) {
     currentListener!.dependencies.add(dependency);
   }
-  if (currentComputed != null && computeds.add(currentComputed!)) {
+  if (currentComputed != null && dependency.computeds.add(currentComputed!)) {
     currentComputed!.dependencies.add(dependency);
   }
 }
 
-/// Coordinates framework reactive updates to UI elements
 class Listener {
   Listener(this.notify);
   final VoidCallback notify;
-  final dependencies = <dynamic>{};
+  final dependencies = <Trackable>{}; // Strongly typed instead of dynamic
 
   void unsubscribe() {
     for (final dep in dependencies) {
-      dep.listeners.remove(this);
-      if (dep is Computed && dep.listeners.isEmpty && dep.computeds.isEmpty) {
-        dep.cleanUpUpstreamConnections();
-      }
+      dep.removeListener(this);
     }
     dependencies.clear();
   }
