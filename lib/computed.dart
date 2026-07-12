@@ -1,13 +1,10 @@
-import 'package:flutter/foundation.dart' show debugPrint;
 
 import 'observable.dart';
+import 'signal.dart';
 import 'tracking.dart';
 
-/// Global flag to toggle minimal logging
-bool enableReactivityLogging = false;
-
 /// ===============================================================
-/// 3. Computed (Observable AND Subscriber)
+/// 4. Computed (Observable AND Subscriber)
 /// ===============================================================
 
 class Computed<T> extends Observable<T> implements Subscriber {
@@ -24,9 +21,8 @@ class Computed<T> extends Observable<T> implements Subscriber {
   void markDirty() {
     if (_isDirty) return;
     _isDirty = true;
-    if (enableReactivityLogging)
-      debugPrint('🔄 Computed(${debugLabel ?? 'unnamed'}) marked dirty');
-    notifySubscribers();
+    Signal.observer?.onComputedDirty(this);
+    notifySubscribers(); // Cascade dirtiness down the graph
   }
 
   @override
@@ -53,10 +49,7 @@ class Computed<T> extends Observable<T> implements Subscriber {
 
       try {
         _cachedValue = _computeCallback();
-        if (enableReactivityLogging)
-          debugPrint(
-            '⚙️ Computed(${debugLabel ?? 'unnamed'}) re-evaluated: $_cachedValue',
-          );
+        Signal.observer?.onComputedEvaluated(this, _cachedValue);
         _isDirty = false;
       } finally {
         currentSubscriber = previousSubscriber;

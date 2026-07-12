@@ -1,15 +1,17 @@
-import 'package:flutter/foundation.dart' show debugPrint;
-import 'package:signals/computed.dart';
 import 'package:signals/observable.dart';
 import 'package:signals/tracking.dart';
 
+import 'signal_observer.dart';
 /// ===============================================================
-/// 4. Signal
+/// 5. Signal
 /// ===============================================================
 
 class Signal<T> extends Observable<T> {
   Signal(this._value, {super.debugLabel});
   T _value;
+
+  /// Global observer hook (Set to null for production)
+  static SignalObserver? observer;
 
   @override
   T get value {
@@ -21,12 +23,11 @@ class Signal<T> extends Observable<T> {
     if (_value == newValue) return;
     _value = newValue;
 
-    if (enableReactivityLogging) {
-      debugPrint('⚡ Signal(${debugLabel ?? 'unnamed'}) updated -> $_value');
-    }
+    observer?.onSignalUpdated(this, _value);
     notifySubscribers();
   }
 
+  /// Callable class syntax: `mySignal(newValue)` or `mySignal()`
   T call([T Function(T)? updater]) =>
       updater != null ? value = updater(_value) : value;
 
