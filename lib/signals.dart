@@ -1,37 +1,23 @@
 import 'dart:async';
 import 'package:flutter/foundation.dart' show VoidCallback;
-import 'package:signals/signal.dart';
-import 'package:signals/computed.dart';
+import 'package:signals/signals.dart';
 
-import 'observable.dart';
-export 'package:signals/computed.dart';
+export 'computed.dart';
+export 'effect.dart';
+export 'logging_observer.dart';
+export 'observable.dart';
 export 'signal_consumer.dart';
-
-/// ===============================================================
-/// 1. Nullable & Boolean Extensions (Standard Dart Types)
-/// ===============================================================
-
-extension NullableExtension<T> on T? {
-  R choose<R>(R ifNull, R ifNotNull) => this == null ? ifNull : ifNotNull;
-}
-
-extension BoolExtension on bool {
-  T choose<T>(T ifTrue, T ifFalse) => this ? ifTrue : ifFalse;
-}
-
-extension BoolNullableExtension on bool? {
-  T choose<T>(T ifTrue, T ifFalse, T ifNull) {
-    if (this == null) return ifNull;
-    return this! ? ifTrue : ifFalse;
-  }
-}
+export 'signal_observer.dart';
+export 'signal.dart';
+export 'tracking.dart';
 
 /// ===============================================================
 /// 2. Observable Extensions (Works for BOTH Signal and Computed)
 /// ===============================================================
 
+// 🛠️ FIX: Renamed to `whenNull` to avoid collision with `Observable<bool?>`
 extension NullableObservableExtension<T> on Observable<T?> {
-  R choose<R>(R ifNull, R ifNotNull) => value == null ? ifNull : ifNotNull;
+  R whenNull<R>(R ifNull, R ifNotNull) => value == null ? ifNull : ifNotNull;
 }
 
 extension BoolObservableExtension on Observable<bool> {
@@ -40,7 +26,7 @@ extension BoolObservableExtension on Observable<bool> {
 
 extension BoolNullableObservableExtension on Observable<bool?> {
   T choose<T>(T ifTrue, T ifFalse, T ifNull) {
-    final val = value; // Read once to minimize graph tracking overhead
+    final val = value;
     if (val == null) return ifNull;
     return val ? ifTrue : ifFalse;
   }
@@ -55,7 +41,6 @@ extension BoolSignalExtension on Signal<bool> {
 }
 
 extension BoolNullableSignalExtension on Signal<bool?> {
-  /// Standard tristate behavior loop: null -> true -> false -> null
   void toggle() {
     final val = value;
     if (val == null) {
