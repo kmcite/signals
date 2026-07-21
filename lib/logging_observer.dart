@@ -1,38 +1,76 @@
 import 'package:flutter/foundation.dart';
+import 'package:signals/provider_observer.dart';
+
 import 'signal_observer.dart';
 
 /// A concrete implementation of [SignalObserver] for minimal console logging.
 class LoggingSignalObserver extends SignalObserver {
-  LoggingSignalObserver() {
-    on<SignalCreated>((s) {
-      debugPrint(
-        '[CREATED ][${s.signal.debugLabel ?? 'NO-NAME'}][${s.signal.value}]',
-      );
-    });
-    on<SignalUpdated>((s) {
-      debugPrint(
-        '[UPDATED ][${s.signal.debugLabel ?? 'NO-NAME'}][${s.signal.value}]',
-      );
-    });
-    on<ComputedIsTriggeredDirty>((s) {
-      debugPrint(
-        '[MARKED  ][${s.computed.debugLabel ?? 'NO-NAME'}]',
-      );
-    });
-    on<ComputedBeingEvaluated>((s) {
-      debugPrint(
-        '[COMPUTED][${s.computed.debugLabel ?? 'NO-NAME'}][EVALUATED]${s.newValue}',
-      );
-    });
-    on<EffectTriggered>((s) {
-      final status = s.isDeferred ? 'BATCHING' : 'TRIGGERED';
-      debugPrint('[EFFECT  ][${s.effect.debugLabel ?? 'NO-NAME'}][$status]');
-    });
-    on<BatchStarted>((s) {
-      debugPrint('[STARTED ][BATCH][${s.depth} DEPTH]');
-    });
-    on<BatchEnded>((s) {
-      debugPrint('[ENDED   ][BATCH][${s.flushedCount} AFFECTED]');
-    });
+  LoggingSignalObserver();
+
+  @override
+  void onSignalCreated(String signalName) {
+    debugPrint('[${signalName}][signalCreated]');
+  }
+
+  @override
+  void onSignalUpdated(String signalName, Object? newValue) {
+    debugPrint('[${signalName}][signalUpdated][$newValue]');
+  }
+
+  @override
+  void onComputedCreated(String computedName) {
+    debugPrint('[${computedName}][computedCreated]');
+  }
+
+  @override
+  void onComputedUpdated(String computedName, Object? newValue) {
+    debugPrint('[${computedName}][computedUpdated][value][$newValue]');
+  }
+
+  @override
+  void onEffectCreated(String effectName) {
+    debugPrint('[${effectName}][effectCreated]');
+  }
+
+  @override
+  void onEffectTriggered(String effectName, String phase) {
+    debugPrint('[${effectName}][effectTriggered][${phase}]');
+  }
+
+  @override
+  void onBatchStarted(String batchName) {
+    debugPrint('[${batchName}][batchStarted]');
+  }
+
+  @override
+  void onBatchEnded(String batchName) {
+    debugPrint('[${batchName}][batchEnded]');
+  }
+
+  @override
+  void onSignalConsumerRegistered(String consumerName, String reactiveName) {
+    debugPrint('[${consumerName}][signalConsumerRegistered][${reactiveName}]');
+  }
+}
+
+class LoggingProviderObserver extends ProviderObserver {
+  @override
+  void onProviderCreated(String providerName, Object? value) {
+    debugPrint('[${providerName}][providerCreated][$value]');
+  }
+
+  @override
+  void onProviderRead(String providerName, Object? value) {
+    debugPrint('[${providerName}][providerRead][$value]');
+  }
+
+  @override
+  void onProviderRegistered(String providerName) {
+    debugPrint('[${providerName}][providerRegistered]');
+  }
+
+  @override
+  void onProviderDisposed(String providerName, Object? previousValue) {
+    debugPrint('[${providerName}][providerDisposed][$previousValue]');
   }
 }

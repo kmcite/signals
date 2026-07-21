@@ -1,144 +1,193 @@
-import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:signals/signals.dart';
 
-// Note: This assumes all the previous engine code and extensions
-// are imported here (e.g., from 'package:my_app/core/reactivity.dart').
-
 void main() {
-  // 1. TELEMETRY: Attach the observer before the app starts.
-  // In production, simply remove this line for zero-overhead performance.
-  Signal.observer = LoggingSignalObserver();
+  runApp(const MaterialApp(debugShowCheckedModeBanner: false, home: SignalProviderShowcase()));
+}
 
-  runApp(
-    MaterialApp(
-      debugShowCheckedModeBanner: false,
-      home: ICUPatientMonitorView(),
-    ),
+final showCaseProvider = provider(ShowCaseController.new);
+
+class ShowCaseController extends Controller {
+  ShowCaseController(super.ref);
+
+  /// Example providers
+  final counterProvider = signalProvider((ref) => 0, name: 'counterProvider');
+  final flagProvider = signalProvider((ref) => false, name: 'flagProvider');
+  late final statusProvider = computedProvider(
+    (ref) {
+      final count = ref(counterProvider).value;
+      final flag = ref(flagProvider).value;
+      return 'Count: $count • Flag: ${flag ? "ON" : "OFF"}';
+    },
+    name: 'statusProvider',
   );
-}
 
-/// A mock stream to simulate incoming heart rate vitals from a hardware monitor
-Stream<int> mockHeartRateStream() async* {
-  int hr = 75;
-  while (true) {
-    await Future.delayed(const Duration(seconds: 1));
-    hr += (DateTime.now().second % 5 == 0) ? 15 : -3; // Random spikes
-    yield hr;
-  }
-}
-
-final Signal<String?> patientName = nullSignal<String>(
-  debugLabel: 'patientName',
-);
-final Signal<bool> isDoctorOnCall = signal(false, debugLabel: 'isDoctorOnCall');
-final StreamSignal<int> heartRate = streamSignal(
-  mockHeartRateStream(),
-  75,
-  debugLabel: 'heartRate',
-);
-late final Computed<String> alertStatus = computed(() {
-  final hr = heartRate.value;
-  if (hr > 100) return 'CRITICAL: Tachycardia';
-  if (hr < 50) return 'CRITICAL: Bradycardia';
-  return 'STABLE';
-}, debugLabel: 'alertStatus');
-
-late final VoidCallback _criticalAlertUnsubscribe = alertStatus.subscribe((
-  status,
-) {
-  if (status.startsWith('CRITICAL') && !isDoctorOnCall.value) {
-    debugPrint('🚨 PAGING DOCTOR: Patient requires immediate attention!');
-  }
-});
-
-// 2. SIGNAL CONSUMER: Replaces StatefulWidget, tracking dependencies automatically
-class ICUPatientMonitorView extends SignalConsumer {
-  const ICUPatientMonitorView({super.key});
-
-  @override
-  void dispose() {
-    // Clean up streams and manual subscriptions to prevent memory leaks
-    heartRate.dispose();
-    _criticalAlertUnsubscribe();
+  void incrementCounter() {
+    ref(counterProvider).value++;
   }
 
-  void _admitNewPatient() {
-    // 8. BATCHING: Grouping multiple state changes into a single UI rebuild
+  void toggleFlag() {
+    ref(flagProvider).value = !ref(flagProvider).value;
+  }
+
+  void batchUpdate() {
     batch(() {
-      patientName.value = 'Ahmad Khan';
-      isDoctorOnCall.value = true;
-      // The UI will only rebuild ONCE after this block finishes.
+      ref(counterProvider).value += 5;
+      ref(flagProvider).value = !ref(flagProvider).value;
     });
   }
 
-  @override
-  Widget build(BuildContext context) {
-    // Every time we read `.value` or `()` inside build, it tracks the dependency.
+  void createEffect() {
+    effect(() {
+      // Effect body reads signals to register dependencies
+      print(ref(flagProvider)());
+      print(ref(counterProvider)());
+      // No side-effects here, just demonstration
+    });
+  }
+}
 
-    // 9. EXTENSIONS: Using your custom functional helpers
-    final displayName = patientName.whenNull(
-      'No Patient Assigned',
-      (value) => value,
-    );
-    final cardColor = isDoctorOnCall.choose(
-      Colors.blue.shade50,
-      Colors.grey.shade200,
-    );
+/// Beautiful UI showcase for Signals & Providers
+class SignalProviderShowcase extends ProviderConsumer {
+  const SignalProviderShowcase({super.key});
+
+  @override
+  Widget build(BuildContext context, Ref ref) {
+    // Access providers via globalContainer
+    final controller = ref(showCaseProvider);
+    final counter = globalContainer(controller.counterProvider);
+    final flag = globalContainer(controller.flagProvider);
+    final status = globalContainer(controller.statusProvider);
 
     return Scaffold(
-      appBar: AppBar(title: const Text('Bed 4 - Telemetry')),
-      body: ListView(
-        padding: const EdgeInsets.all(kSpacing * 2),
-        children: [
-          Card(
-            color: cardColor,
-            child: Padding(
-              padding: const EdgeInsets.all(16.0),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    'Patient: $displayName',
-                    style: const TextStyle(fontSize: 20),
-                  ),
-                  const SizedBox(height: kSpacing * 2),
-
-                  // Notice how we read the computed value directly here
-                  Text(
-                    'Status: ${alertStatus()}',
-                    style: TextStyle(
-                      color: alertStatus().startsWith('CRITICAL')
-                          ? Colors.red
-                          : Colors.green,
-                      fontWeight: FontWeight.bold,
+      appBar: AppBar(title: const Text('Signals & Providers Showcase')),
+      body: Padding(
+        padding: const EdgeInsets.all(16),
+        child: ListView(
+          children: [
+            // Signals card
+            Card(
+              elevation: 3,
+              child: Padding(
+                padding: const EdgeInsets.all(16),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Text(
+                      'Signals',
+                      style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
                     ),
-                  ),
-                  const SizedBox(height: kSpacing * 2),
-
-                  Text(
-                    'BPM: ${heartRate()}',
-                    style: const TextStyle(fontSize: 32),
-                  ),
-                ],
+                    const SizedBox(height: 12),
+                    Text('counterSignal: ${counter()}', style: const TextStyle(fontSize: 16)),
+                    Text(
+                      'flagSignal: ${flag() ? "ON" : "OFF"}',
+                      style: const TextStyle(fontSize: 16),
+                    ),
+                    const SizedBox(height: 12),
+                    Row(
+                      children: [
+                        ElevatedButton.icon(
+                          onPressed: controller.incrementCounter,
+                          icon: const Icon(Icons.add),
+                          label: const Text('Increment'),
+                        ),
+                        const SizedBox(width: 12),
+                        ElevatedButton.icon(
+                          onPressed: controller.toggleFlag,
+                          icon: const Icon(Icons.toggle_on),
+                          label: const Text('Toggle Flag'),
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
               ),
             ),
-          ),
-          const SizedBox(height: kSpacing * 3),
 
-          ElevatedButton.icon(
-            // 10. MUTATION EXTENSION: Using your `.toggle()` logic cleanly
-            onPressed: () => isDoctorOnCall.toggle(),
-            icon: Icon(isDoctorOnCall.choose(Icons.person, Icons.person_off)),
-            label: Text(isDoctorOnCall.choose('End Shift', 'Start Shift')),
-          ),
-          const SizedBox(height: kSpacing),
+            const SizedBox(height: 16),
 
-          OutlinedButton(
-            onPressed: _admitNewPatient,
-            child: const Text('Admit New Patient (Batch Test)'),
-          ),
-        ],
+            // Computed card
+            Card(
+              elevation: 3,
+              child: Padding(
+                padding: const EdgeInsets.all(16),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Text(
+                      'Computed',
+                      style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
+                    ),
+                    const SizedBox(height: 12),
+                    Text(
+                      'combinedStatus: ${status()}',
+                      style: const TextStyle(fontSize: 16, color: Colors.blue),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+
+            const SizedBox(height: 16),
+
+            // Batch & Effect card
+            Card(
+              elevation: 3,
+              child: Padding(
+                padding: const EdgeInsets.all(16),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Text(
+                      'Batch & Effect',
+                      style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
+                    ),
+                    const SizedBox(height: 12),
+                    ElevatedButton.icon(
+                      onPressed: controller.batchUpdate,
+                      icon: const Icon(Icons.batch_prediction),
+                      label: const Text('Run Batch Update'),
+                    ),
+                    const SizedBox(height: 12),
+                    ElevatedButton.icon(
+                      onPressed: controller.createEffect,
+                      icon: const Icon(Icons.flash_on),
+                      label: const Text('Create Effect'),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+
+            const SizedBox(height: 16),
+
+            // Providers card
+            Card(
+              elevation: 3,
+              child: Padding(
+                padding: const EdgeInsets.all(16),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: const [
+                    Text(
+                      'Providers',
+                      style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
+                    ),
+                    SizedBox(height: 12),
+                    Text('counterProvider -> Signal<int>'),
+                    Text('flagProvider -> Signal<bool>'),
+                    Text('statusProvider -> Computed<String>'),
+                    SizedBox(height: 8),
+                    Text(
+                      'Providers are resolved via globalContainer.call(provider)',
+                      style: TextStyle(fontSize: 13, color: Colors.grey),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }

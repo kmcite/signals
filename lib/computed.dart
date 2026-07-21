@@ -1,62 +1,88 @@
-import 'observable.dart';
+import 'package:flutter/foundation.dart';
+
 import 'signal.dart';
-import 'signal_observer.dart';
 import 'subscriber.dart';
 
-/// ===============================================================
-/// 4. Computed (Observable AND Subscriber)
-/// ===============================================================
+class Computed<T> {
+  final T Function() _computeFn;
+  final String name;
+  late final Signal<T> _signal;
+  final List<ValueNotifier<dynamic>> _dependencies = [];
+  late VoidCallback _onDependencyChanged = () {};
 
-class Computed<T> extends Observable<T> implements Subscriber {
-  Computed(this._computeCallback, {super.debugLabel});
-  final T Function() _computeCallback;
+  /// Optional per-computed observers (called when computed value updates)
+  final List<void Function(Computed<T> computed, T newValue)> debugObservers = [];
 
-  @override
-  final dependencies = <Observable>{};
+  Computed(this._computeFn, {String? name})
+    : name = name ?? 'Computed#${_computeFn.runtimeType.hashCode}' {
+    // notify observer that a computed was created
+    try {
+      Signal.observer?.onComputedCreated(this.name);
+    } catch (_) {}
 
-  late T _cachedValue;
-  bool _isDirty = true;
+    // create backing signal with initial computed value
+    _signal = Signal<T>(_evaluate(), name: '$_nameSuffix.signal');
 
-  @override
-  void markDirty() {
-    if (_isDirty) return;
-    _isDirty = true;
-    Signal.observer?.call(ComputedIsTriggeredDirty(this));
-    notifySubscribers(); // Cascade dirtiness down the graph
-  }
-
-  @override
-  void onCleanupCheck() {
-    if (subscribers.isEmpty) clearDependencies();
-  }
-
-  void clearDependencies() {
-    for (final dep in dependencies) {
-      dep.removeSubscriber(this);
-    }
-    dependencies.clear();
-  }
-
-  @override
-  T get value {
-    trackDependency(this);
-
-    if (_isDirty) {
-      clearDependencies();
-
-      final previousSubscriber = currentSubscriber;
-      currentSubscriber = this;
-
+    // callback to update the computed signal when any dependency notifies
+    _onDependencyChanged = () {
+      final newVal = _evaluate();
+      _signal.value = newVal;
+      // notify static observer about computed update
       try {
-        _cachedValue = _computeCallback();
-        Signal.observer?.call(ComputedBeingEvaluated(this, _cachedValue));
-        _isDirty = false;
-      } finally {
-        currentSubscriber = previousSubscriber;
+        Signal.observer?.onComputedUpdated(this.name, newVal);
+      } catch (_) {}
+      for (final obs in List.of(debugObservers)) {
+        try {
+          obs(this, newVal);
+        } catch (_) {}
       }
+    };
+
+    // subscribe to current dependencies
+    for (final d in _dependencies) {
+      d.addListener(_onDependencyChanged);
     }
-    return _cachedValue;
   }
 
+  String get _nameSuffix => name;
+
+  T get value => _signal.value;
   T call() => value;
+
+  T _evaluate() {
+    // remove previous listeners
+    for (final d in _dependencies) {
+      d.removeListener(_onDependencyChanged);
+    }
+    _dependencies.clear();
+
+    // set global observer so accessed signals register themselves into trackedNotifiers
+    final prevObserver = globalObserver;
+    // temporary observer that does nothing but allow signals to register into trackedNotifiers
+    globalObserver = () {};
+
+    // run the compute function while collecting dependencies into the global list
+    trackedNotifiers.clear();
+    final result = _computeFn();
+
+    // capture dependencies observed during compute
+    _dependencies.addAll(trackedNotifiers);
+
+    // restore previous global observer
+    globalObserver = prevObserver;
+
+    // attach listeners to new dependencies
+    for (final d in _dependencies) {
+      d.addListener(_onDependencyChanged);
+    }
+
+    return result;
+  }
+
+  void dispose() {
+    for (final d in _dependencies) {
+      d.removeListener(_onDependencyChanged);
+    }
+    _signal.dispose();
+  }
 }

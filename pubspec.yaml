@@ -1,7 +1,7 @@
 name: signals
 description: "A perfect signals implementation for my personal projects"
 publish_to: "none" 
-version: 2.3.6+6
+version: 2.3.7+1
 
 environment:
   sdk: ^3.12.0

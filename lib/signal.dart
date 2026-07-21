@@ -1,38 +1,56 @@
-import 'package:signals/observable.dart';
-import 'package:signals/subscriber.dart';
+import 'package:flutter/foundation.dart';
+import 'package:signals/signals.dart';
 
-import 'signal_observer.dart';
+class Signal<T> extends ValueNotifier<T> {
+  final String name;
 
-/// ===============================================================
-/// Signal
-/// ===============================================================
+  /// Optional per-signal observers (called on change)
+  final List<void Function(Signal<T> signal, T newValue)> debugObservers = [];
 
-class Signal<T> extends Observable<T> {
-  Signal(this._value, {super.debugLabel}) {
-    observer?.call(SignalCreated(this));
+  /// Static observer accessor (client sets this via `signalObserver = ...`)
+  static SignalObserver? observer = LoggingSignalObserver();
+
+  Signal(super._value, {String? name}) : name = name ?? 'unnamed' {
+    // notify observer that a signal was created
+    try {
+      Signal.observer?.onSignalCreated(this.name);
+    } catch (_) {}
   }
-  T _value;
 
-  /// Global observer hook (Set to null for production)
-  static SignalObserver? observer = null;
-
-  @override
   T get value {
-    trackDependency(this);
-    return _value;
+    // If an observer is active, subscribe it to this notifier once.
+    final observerCb = globalObserver;
+    if (observerCb != null && !trackedNotifiers.contains(this)) {
+      addListener(observerCb);
+      trackedNotifiers.add(this);
+    }
+    return super.value;
   }
 
-  set value(T newValue) {
-    if (_value == newValue) return;
-    _value = newValue;
-
-    observer?.call(SignalUpdated(this, newValue));
-    notifySubscribers();
+  set value(T v) {
+    super.value = v;
+    // notify static observer
+    try {
+      Signal.observer?.onSignalUpdated(name, v);
+    } catch (_) {}
+    // notify per-signal debug observers
+    for (final obs in List.of(debugObservers)) {
+      try {
+        obs(this, v);
+      } catch (_) {}
+    }
   }
 
-  /// Callable class syntax: `mySignal(newValue)` or `mySignal()`
-  T call([T updater(T current)?]) =>
-      updater != null ? value = updater(_value) : value;
+  T call([T Function(T)? updater]) {
+    if (updater != null) {
+      return value = updater(super.value);
+    }
+    return super.value;
+  }
 
-  void set(T value) => this.value = value;
+  void addListener(VoidCallback listener) => super.addListener(listener);
+
+  void removeListener(VoidCallback listener) => super.removeListener(listener);
+
+  void dispose() => super.dispose();
 }

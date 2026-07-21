@@ -1,24 +1,19 @@
-import 'dart:async';
-import 'package:flutter/material.dart';
+import 'package:flutter/widgets.dart';
 
-import 'effect.dart';
+import 'provider.dart';
+import 'signal.dart';
 import 'subscriber.dart';
 
-/// ===============================================================
-/// FLUTTER INTEGRATION (SignalConsumer)
-/// ===============================================================
+/// -----------------------------
+/// Widget Binding (SignalConsumer)
+/// -----------------------------
 
 abstract class SignalConsumer extends StatefulWidget {
   const SignalConsumer({super.key});
 
-  /// Called once when the widget is inserted into the tree.
-  void init(BuildContext context) {}
+  /// Provide a debug name via overriding this getter if desired.
+  String get debugName => runtimeType.toString();
 
-  /// Called once when the widget is removed from the tree.
-  /// Note: Context is not available here as the widget is unmounted.
-  void dispose() {}
-
-  /// Builds the UI. Any Signals read inside this method are automatically tracked.
   Widget build(BuildContext context);
 
   @override
@@ -26,48 +21,117 @@ abstract class SignalConsumer extends StatefulWidget {
 }
 
 class _SignalConsumerState extends State<SignalConsumer> {
-  late final Effect _effect;
+  final List<ValueNotifier<dynamic>> _subscribedNotifiers = <ValueNotifier<dynamic>>[];
 
-  @override
-  void initState() {
-    super.initState();
+  /// Debug name for this widget instance
+  late final String debugName = '${widget.debugName}#${hashCode}';
 
-    _effect = Effect(
-      _markNeedsBuild,
-      debugLabel: '${widget.runtimeType}',
-    );
-
-    // FIX: Ensure the widget is still mounted before executing init logic.
-    scheduleMicrotask(() {
-      if (!mounted) return;
-      widget.init(context);
-    });
-  }
-
-  void _markNeedsBuild() {
+  late final VoidCallback _rebuild = () {
     if (mounted) setState(() {});
-  }
-
-  @override
-  void dispose() {
-    _effect.unsubscribe();
-    // FIX: dispose no longer relies on context, preventing access after unmount.
-    widget.dispose();
-    super.dispose();
-  }
+  };
 
   @override
   Widget build(BuildContext context) {
-    // Clear old dependencies to accurately track changing `if`/`else` branches.
-    _effect.unsubscribe();
+    // detach previous listeners
+    for (final n in _subscribedNotifiers) {
+      n.removeListener(_rebuild);
+    }
+    _subscribedNotifiers.clear();
 
-    final previousSubscriber = currentSubscriber;
-    currentSubscriber = _effect;
+    // set global observer so accessed signals register this widget's rebuild callback
+    final prevObserver = globalObserver;
+    globalObserver = _rebuild;
+
+    // clear global tracking list before building so we capture only this build's dependencies
+    trackedNotifiers.clear();
 
     try {
       return widget.build(context);
     } finally {
-      currentSubscriber = previousSubscriber;
+      Signal.observer?.onSignalConsumerRegistered(
+        debugName,
+        trackedNotifiers.map((n) => n.name).join(', '),
+      );
+      // capture dependencies observed during build and subscribe to them
+      _subscribedNotifiers.addAll(trackedNotifiers);
+      for (final n in _subscribedNotifiers) {
+        n.addListener(_rebuild);
+      }
+      // restore previous global observer
+      globalObserver = prevObserver;
     }
+  }
+
+  @override
+  void dispose() {
+    for (final n in _subscribedNotifiers) {
+      n.removeListener(_rebuild);
+    }
+    _subscribedNotifiers.clear();
+    super.dispose();
+  }
+}
+
+abstract class ProviderConsumer extends StatefulWidget {
+  const ProviderConsumer({super.key});
+
+  /// Provide a debug name via overriding this getter if desired.
+  String get debugName => runtimeType.toString();
+
+  Widget build(BuildContext context, Ref ref);
+
+  @override
+  State<ProviderConsumer> createState() => _ProviderConsumerState();
+}
+
+class _ProviderConsumerState extends State<ProviderConsumer> {
+  final List<ValueNotifier<dynamic>> _subscribedNotifiers = <ValueNotifier<dynamic>>[];
+
+  /// Debug name for this widget instance
+  late final String debugName = '${widget.debugName}#${hashCode}';
+
+  late final VoidCallback _rebuild = () {
+    if (mounted) setState(() {});
+  };
+
+  @override
+  Widget build(BuildContext context) {
+    // detach previous listeners
+    for (final n in _subscribedNotifiers) {
+      n.removeListener(_rebuild);
+    }
+    _subscribedNotifiers.clear();
+
+    // set global observer so accessed signals register this widget's rebuild callback
+    final prevObserver = globalObserver;
+    globalObserver = _rebuild;
+
+    // clear global tracking list before building so we capture only this build's dependencies
+    trackedNotifiers.clear();
+
+    try {
+      return widget.build(context, Ref(globalContainer));
+    } finally {
+      Signal.observer?.onSignalConsumerRegistered(
+        debugName,
+        trackedNotifiers.map((n) => n.name).join(', '),
+      );
+      // capture dependencies observed during build and subscribe to them
+      _subscribedNotifiers.addAll(trackedNotifiers);
+      for (final n in _subscribedNotifiers) {
+        n.addListener(_rebuild);
+      }
+      // restore previous global observer
+      globalObserver = prevObserver;
+    }
+  }
+
+  @override
+  void dispose() {
+    for (final n in _subscribedNotifiers) {
+      n.removeListener(_rebuild);
+    }
+    _subscribedNotifiers.clear();
+    super.dispose();
   }
 }

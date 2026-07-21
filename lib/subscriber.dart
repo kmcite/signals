@@ -1,21 +1,9 @@
-import 'observable.dart';
+import 'package:flutter/foundation.dart';
+import 'package:signals/signals.dart';
 
 /// ===============================================================
 /// CORE GRAPH TRACKING & BATCHING ENGINE
 /// ===============================================================
 
-/// Represents any node that reacts to an [Observable]
-abstract class Subscriber {
-  Set<Observable> get dependencies;
-  void markDirty();
-}
-
-/// Dynamic tracker pointer for automatic dependency collection
-Subscriber? currentSubscriber;
-
-void trackDependency(Observable dependency) {
-  if (currentSubscriber != null &&
-      dependency.subscribers.add(currentSubscriber!)) {
-    currentSubscriber!.dependencies.add(dependency);
-  }
-}
+final List<Signal<dynamic>> trackedNotifiers = <Signal<dynamic>>[];
+VoidCallback? globalObserver;
