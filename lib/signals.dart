@@ -1,32 +1,26 @@
-import 'dart:async';
+/// Barrel export for the whole package: the reactive core ([Signal],
+/// [Computed], [ListSignal], [effect], [batch], [Injected]), the Flutter
+/// bindings (`watch`, `Watch`, [SignalConsumer]), and the parallel-API
+/// modules built on top of it (bloc_signal, redux, riverpod-style DI,
+/// router, timers, tree scoping) — plus a handful of global signal
+/// factories and mutation extensions.
+library;
 
-import 'package:signals/signals.dart';
-import 'package:signals/stream_signal.dart';
+import 'injected/async_injected.dart';
+import 'injected/reactive_core.dart';
+import 'timers/timer_signals.dart';
 
-import 'list_signal.dart';
-import 'map_signal.dart';
-import 'set_signal.dart';
-import 'timer_signals.dart';
-
-export 'computed.dart';
-export 'controller.dart';
-export 'effect.dart';
-export 'logging_observer.dart';
-export 'provider.dart';
-export 'signal.dart';
-export 'signal_consumer.dart';
-export 'signal_observer.dart';
-export 'subscriber.dart';
-
-Provider<Signal<T>> signalProvider<T>(T Function(Ref ref) factory, {String? name}) =>
-    Provider<Signal<T>>((ref) => signal(factory(ref), name: name), name: name);
-Provider<Computed<T>> computedProvider<T>(
-  T Function(Ref ref) factory, {
-  String? name,
-}) => Provider<Computed<T>>(
-  (ref) => computed(() => factory(ref), name: name),
-  name: name,
-);
+export 'bloc_signal/bloc_signal.dart';
+export 'injected/async_injected.dart';
+export 'injected/async_state.dart';
+export 'injected/reactive_core.dart';
+export 'observer/system_observer.dart';
+export 'redux/redux.dart';
+export 'riverpod/riverpod.dart';
+export 'router/router.dart';
+export 'signal_consumer/signal_consumer.dart';
+export 'timers/timer_signals.dart';
+export 'tree_scoping/tree_scoping.dart';
 
 /// ===============================================================
 /// Signal Mutation Extensions (State modifications)
@@ -55,58 +49,68 @@ extension BoolNullableSignalExtension on Signal<bool?> {
 
 const kSpacing = 8.0;
 
-/// Global factories for ergonomic functional syntax (Now with telemetry support!)
-Signal<T> signal<T>(T value, {String? name}) => Signal(value, name: name);
 Signal<T?> nullSignal<T>({String? name}) => Signal<T?>(null, name: name);
 
 /// ===============================================================
-/// Factory functions
+/// RM interface
 /// ===============================================================
 
-MapSignal<K, V> mapSignal<K, V>([
-  Map<K, V>? initial,
-  String? name,
-]) => MapSignal(
-  initial,
-  name,
-);
+abstract class RM {
+  static Injected<T> inject<T>(
+    T Function() creator, {
+    T? initialState,
+    void Function(T value)? effect,
+    StateInterceptor<T>? interceptor,
+    String? name,
+  }) {
+    return Injected<T>(
+      creator,
+      initialState: initialState,
+      reaction: effect,
+      interceptor: interceptor,
+      name: name,
+    );
+  }
 
-ListSignal<E> listSignal<E>([
-  Iterable<E> initial = const [],
-  String? name,
-]) => ListSignal(
-  initial,
-  name,
-);
+  static InjectedAsync<T> injectFuture<T>(
+    Future<T> Function() creator, {
+    T? initialState,
+    bool autoStart = true,
+    void Function(T data)? onData,
+    void Function(Object error, StackTrace stackTrace)? onError,
+    String? name,
+  }) {
+    return InjectedAsync<T>.future(
+      creator,
+      initialState: initialState,
+      autoStart: autoStart,
+      onData: onData,
+      onError: onError,
+      name: name,
+    );
+  }
 
-SetSignal<E> setSignal<E>([
-  Iterable<E> initial = const {},
-  String? name,
-]) {
-  return SetSignal(initial, name);
+  static InjectedAsync<T> injectStream<T>(
+    Stream<T> Function() creator, {
+    T? initialState,
+    bool autoStart = true,
+    void Function(T data)? onData,
+    void Function(Object error, StackTrace stackTrace)? onError,
+    String? name,
+  }) {
+    return InjectedAsync<T>.stream(
+      creator,
+      initialState: initialState,
+      autoStart: autoStart,
+      onData: onData,
+      onError: onError,
+      name: name,
+    );
+  }
 }
 
 Signal<DateTime> dateSignal([DateTime? initial, String? name]) =>
     Signal(initial ?? DateTime.now(), name: name);
-Computed<T> computed<T>(T Function() compute, {String? name}) => Computed(compute, name: name);
-
-/// ============================================================================
-/// Stream Signal Factory
-/// ============================================================================
-
-/// Converts a Stream into a Signal safely.
-/// Use [StreamSignal.dispose()] when done to prevent memory leaks!
-StreamSignal<T> streamSignal<T>(
-  Stream<T> stream,
-  T initialValue, {
-  String? name,
-}) {
-  return StreamSignal<T>(
-    stream,
-    initialValue: initialValue,
-    name: name,
-  );
-}
 
 /// ============================================================================
 /// Timer Signals Factory

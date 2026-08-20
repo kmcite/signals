@@ -1,12 +1,15 @@
 name: signals
-description: "A perfect signals implementation for my personal projects"
+description: "A perfect signals enhancements for my personal projects"
 publish_to: "none" 
-version: 2.3.7+1
+version: 2.4.2+5
 
 environment:
-  sdk: ^3.12.0
+  sdk: ^3.13.0
 dependencies:
   flutter:
     sdk: flutter
 flutter:
   uses-material-design: true
+dev_dependencies:
+  flutter_test:
+    sdk: flutter

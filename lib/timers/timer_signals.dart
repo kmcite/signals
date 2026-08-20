@@ -1,20 +1,16 @@
+/// [Signal]s that update themselves on a [Timer.periodic]: [PeriodicSignal]
+/// for a custom per-tick builder, [ClockSignal] for wall-clock time,
+/// [CountdownSignal]/[StopwatchSignal] for elapsed/remaining [Duration], and
+/// [HeartbeatSignal] for a toggling bool. All share [start]/[stop]/[reset]
+/// via [TimerSignal] and auto-start by default.
+library;
+
 import 'dart:async';
 
 import 'package:meta/meta.dart';
 
-import 'signal.dart';
-
-/// Assumes your Signal<T> looks roughly like:
-///
-/// abstract class Signal<T> {
-///   Signal(this.value, {this.debugLabel});
-///
-///   T value;
-///   final String? debugLabel;
-///
-///   @mustCallSuper
-///   void dispose() {}
-/// }
+import '../injected/reactive_core.dart';
+import '../observer/system_observer.dart';
 
 /// ============================================================================
 /// Base Interface
@@ -59,12 +55,14 @@ abstract class PeriodicTimerSignal<T> extends Signal<T> implements TimerSignal {
     if (_timer != null) return;
 
     _timer = Timer.periodic(period, (_) => onTick());
+    SystemObserver.instance?.onTimerStart(this, period);
   }
 
   @override
   void stop() {
     _timer?.cancel();
     _timer = null;
+    SystemObserver.instance?.onTimerStop(this);
   }
 
   @override
@@ -93,12 +91,14 @@ final class PeriodicSignal<T> extends PeriodicTimerSignal<T> {
   @override
   void onTick() {
     value = builder(++tick);
+    SystemObserver.instance?.onTimerTick(this, value);
   }
 
   @override
   void reset() {
     tick = 0;
     value = builder(0);
+    SystemObserver.instance?.onTimerReset(this);
   }
 }
 
