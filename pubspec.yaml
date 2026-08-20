@@ -1,7 +1,7 @@
 name: signals
-description: "A perfect signals enhancements for my personal projects"
+description: "A bloc/cubit/redux state manaegement with signals for my personal projects and router and core signals api"
 publish_to: "none" 
-version: 2.4.2+5
+version: 2.4.2+6
 
 environment:
   sdk: ^3.13.0
@@ -10,6 +10,3 @@ dependencies:
     sdk: flutter
 flutter:
   uses-material-design: true
-dev_dependencies:
-  flutter_test:
-    sdk: flutter
