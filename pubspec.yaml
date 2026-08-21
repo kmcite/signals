@@ -1,7 +1,7 @@
 name: signals
 description: "A bloc/cubit/redux state manaegement with signals for my personal projects and router and core signals api"
 publish_to: "none" 
-version: 2.4.2+6
+version: 2.4.2+7
 
 environment:
   sdk: ^3.13.0

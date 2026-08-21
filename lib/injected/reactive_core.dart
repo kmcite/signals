@@ -105,7 +105,8 @@ class Signal<T> implements ReadonlySignal<T> {
   set value(T next) => _write(next);
 
   /// Shorthand for [value] (tracked read): `count()` instead of `count.value`.
-  T call() => value;
+  T call([T Function(T current)? applier]) =>
+      applier != null ? value = applier(peek()) : value;
 
   @override
   T peek() => _value;
@@ -239,7 +240,11 @@ class ListSignal<E> implements ReadonlySignal<List<E>> {
     final list = List<E>.of(peek());
     list[index] = element;
     _storage.set(list);
-    SystemObserver.instance?.onListSignalUpdate(this, '[]=', '[$index] = $element');
+    SystemObserver.instance?.onListSignalUpdate(
+      this,
+      '[]=',
+      '[$index] = $element',
+    );
   }
 
   void add(E element) {
@@ -252,7 +257,11 @@ class ListSignal<E> implements ReadonlySignal<List<E>> {
     final list = List<E>.of(peek());
     final removed = list.removeAt(index);
     _storage.set(list);
-    SystemObserver.instance?.onListSignalUpdate(this, 'removeAt', 'index $index: $removed');
+    SystemObserver.instance?.onListSignalUpdate(
+      this,
+      'removeAt',
+      'index $index: $removed',
+    );
   }
 
   void clear() {
