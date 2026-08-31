@@ -10,8 +10,6 @@ import 'dart:async' show StreamController;
 import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
 
-import '../observer/system_observer.dart';
-
 typedef ProviderFactory<T> = T Function(BuildContext context);
 
 final class Provider<T> {
@@ -55,7 +53,7 @@ final class ProviderContainer {
 
   // Debug-only: tracks every container a given Provider identity has been
   // resolved/created in, so we can warn if a supposedly-singleton provider
-  // gets created in more than one place (fix #4).
+  // gets created in more than one place.
   static final Map<Provider, Set<ProviderContainer>> _debugCreationSites = {};
 
   bool _disposed = false;
@@ -70,7 +68,7 @@ final class ProviderContainer {
     }
   }
 
-  // Resolved lazily, fresh, on every call — see fix #7.
+  // Resolved lazily, fresh, on every call.
   BuildContext? _scopeContext;
 
   static ProviderContainer of(BuildContext context) {
@@ -125,7 +123,6 @@ final class ProviderContainer {
 
     final value = def._factory(ctx);
     _cache[def] = _CacheEntry(value, owned: true);
-    SystemObserver.instance?.onProviderCreate(def, value);
     return value;
   }
 
@@ -134,7 +131,7 @@ final class ProviderContainer {
     for (final entry in _cache.values) {
       // Only dispose values this container actually created — never
       // something injected via overrideWith(), which some other owner
-      // is responsible for (fix #3).
+      // is responsible for.
       if (!entry.owned) continue;
       final v = entry.value;
       if (v is ChangeNotifier) {
@@ -148,7 +145,7 @@ final class ProviderContainer {
         v.close();
       } else {
         // Fallback: duck-type anything exposing a no-arg dispose()/close()
-        // so custom classes aren't silently leaked (fix #5).
+        // so custom classes aren't silently leaked.
         try {
           (v as dynamic).dispose();
         } catch (_) {
@@ -161,7 +158,6 @@ final class ProviderContainer {
       }
     }
     _cache.clear();
-    SystemObserver.instance?.onProviderDispose(this);
   }
 }
 
@@ -198,10 +194,6 @@ class _ProviderScopeState extends State<ProviderScope> {
   @override
   void didUpdateWidget(ProviderScope oldWidget) {
     super.didUpdateWidget(oldWidget);
-    // Fix #1: overrides are fixed for the lifetime of the container.
-    // A container can't safely be reconfigured in place (already-resolved
-    // providers may depend on the old override values), so surface this
-    // loudly in debug instead of silently ignoring the change.
     if (!listEquals(oldWidget.overrides, widget.overrides)) {
       assert(
         false,
@@ -230,9 +222,6 @@ class _ProviderScopeState extends State<ProviderScope> {
     container: _container,
     child: Builder(
       builder: (inner) {
-        // Fix #7: set fresh on every build rather than `??=` once. If the
-        // Builder's element is ever destroyed/recreated (e.g. this widget
-        // gets refactored later), stale contexts won't linger.
         _container._scopeContext = inner;
         return widget.child;
       },

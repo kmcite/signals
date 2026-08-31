@@ -13,8 +13,8 @@ import 'dart:async';
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 
-import '../injected/reactive_core.dart';
-import '../observer/system_observer.dart';
+import '../collections/collections.dart';
+import '../core/reactive_core.dart';
 import '../signal_consumer/signal_consumer.dart';
 
 // ============================================================
@@ -138,7 +138,6 @@ class SignalRouter<R> implements RouterConfig<List<R>> {
 
     final entry = _StackEntry<R>(resolved);
     _stack.add(entry);
-    SystemObserver.instance?.onRoutePush(this, resolved);
 
     final result = await entry.popCompleter.future;
     return result is T ? result : null;
@@ -176,7 +175,6 @@ class SignalRouter<R> implements RouterConfig<List<R>> {
     final old = live.last;
     _stack[live.length - 1] = _StackEntry<R>(resolved);
     _pendingResults.remove(old.key);
-    SystemObserver.instance?.onRouteReplace(this, old.route, resolved);
     old.complete();
   }
 
@@ -187,12 +185,10 @@ class SignalRouter<R> implements RouterConfig<List<R>> {
     if (resolved == null || gen != _generation || _disposed) return;
 
     final removed = _entries;
-    final oldRoute = removed.last.route;
     batch(() {
       _stack.clear();
       _stack.add(_StackEntry<R>(resolved));
     });
-    SystemObserver.instance?.onRouteReplace(this, oldRoute, resolved);
     for (final entry in removed) {
       _pendingResults.remove(entry.key);
       entry.complete();
@@ -216,7 +212,6 @@ class SignalRouter<R> implements RouterConfig<List<R>> {
     });
     for (final entry in removed.reversed) {
       final result = _pendingResults.remove(entry.key);
-      SystemObserver.instance?.onRoutePop(this, entry.route, result);
       entry.complete(result);
     }
   }
@@ -241,7 +236,6 @@ class SignalRouter<R> implements RouterConfig<List<R>> {
     _generation++;
     _stack.removeAt(idx);
     final result = _pendingResults.remove(entry.key);
-    SystemObserver.instance?.onRoutePop(this, entry.route, result);
     entry.complete(result);
   }
 

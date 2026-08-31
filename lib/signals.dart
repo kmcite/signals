@@ -1,20 +1,22 @@
 /// Barrel export for the whole package: the reactive core ([Signal],
-/// [Computed], [ListSignal], [effect], [batch], [Injected]), the Flutter
-/// bindings (`watch`, `Watch`, [SignalConsumer]), and the parallel-API
+/// [Computed], [ListSignal], [SetSignal], [MapSignal], [effect], [batch], [Injected]),
+/// the Flutter bindings (`watch`, `Watch`, [SignalConsumer]), and the parallel-API
 /// modules built on top of it (bloc_signal, redux, riverpod-style DI,
 /// router, timers, tree scoping) — plus a handful of global signal
 /// factories and mutation extensions.
 library;
 
+import 'core/reactive_core.dart';
 import 'injected/async_injected.dart';
-import 'injected/reactive_core.dart';
+import 'injected/injected.dart';
 import 'timers/timer_signals.dart';
 
-export 'bloc_signal/bloc_signal.dart';
+export 'bloc/bloc.dart';
+export 'collections/collections.dart';
+export 'core/reactive_core.dart';
 export 'injected/async_injected.dart';
 export 'injected/async_state.dart';
-export 'injected/reactive_core.dart';
-export 'observer/system_observer.dart';
+export 'injected/injected.dart';
 export 'redux/redux.dart';
 export 'riverpod/riverpod.dart';
 export 'router/router.dart';

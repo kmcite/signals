@@ -9,8 +9,7 @@ import 'dart:async';
 
 import 'package:meta/meta.dart';
 
-import '../injected/reactive_core.dart';
-import '../observer/system_observer.dart';
+import '../core/reactive_core.dart';
 
 /// ============================================================================
 /// Base Interface
@@ -55,14 +54,12 @@ abstract class PeriodicTimerSignal<T> extends Signal<T> implements TimerSignal {
     if (_timer != null) return;
 
     _timer = Timer.periodic(period, (_) => onTick());
-    SystemObserver.instance?.onTimerStart(this, period);
   }
 
   @override
   void stop() {
     _timer?.cancel();
     _timer = null;
-    SystemObserver.instance?.onTimerStop(this);
   }
 
   @override
@@ -91,14 +88,12 @@ final class PeriodicSignal<T> extends PeriodicTimerSignal<T> {
   @override
   void onTick() {
     value = builder(++tick);
-    SystemObserver.instance?.onTimerTick(this, value);
   }
 
   @override
   void reset() {
     tick = 0;
     value = builder(0);
-    SystemObserver.instance?.onTimerReset(this);
   }
 }
 

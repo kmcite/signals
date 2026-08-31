@@ -5,23 +5,54 @@ void main() => runApp(const ProviderScope(child: ExampleApp()));
 
 /// REPOSITORY LAYER
 
-final count = signal(66, name: 'repository.count');
-void incrementCounter() => count.value++;
-void decrementCounter() => count.value--;
+final counterRepository = provider(
+  (f) => CounterRepository(
+    f,
+    signal(66, name: 'repository.count'),
+  ),
+);
 
-final countings = listSignal<int>([], name: 'repository.countings');
+class CounterRepository {
+  final BuildContext context;
+  const CounterRepository(this.context, this.count);
+  final Signal<int> count;
+  void incrementCounter() => count.value++;
+  void decrementCounter() => count.value--;
+}
 
-void createCounting([int value = 0]) => countings.add(value);
-void removeCountingAt(int index) => countings.removeAt(index);
-void updateCountingAt(int index, int value) => countings[index] = value;
+final counterProvider = provider(
+  (f) => CounterProvider(
+    counterRepository(f),
+    listSignal<int>(
+      [],
+      name: 'repository.countings',
+    ),
+    computed(() => counterRepository(f).count()),
+  ),
+);
 
 /// CONTROLLER LAYER
-void removeFirstCounting() => removeCountingAt(0);
-void incrementBy(int by) => batch(() {
-  for (var i = 0; i < by; i++) {
-    incrementCounter();
-  }
-});
+class CounterProvider {
+  final ListSignal<int> countings;
+  final Computed<int> count;
+
+  void createCounting([int value = 0]) => countings.add(value);
+  void removeCountingAt(int index) => countings.removeAt(index);
+  void updateCountingAt(int index, int value) => countings[index] = value;
+  final CounterRepository counterRepository;
+
+  const CounterProvider(
+    this.counterRepository,
+    this.countings,
+    this.count,
+  );
+  void removeFirstCounting() => removeCountingAt(0);
+  void incrementBy(int by) => batch(() {
+    for (var i = 0; i < by; i++) {
+      counterRepository.incrementCounter();
+    }
+  });
+}
 
 /// Scoped per row. Default 0 is only ever used if read outside a scope.
 final rowCount = TreeScoping<int>(() => 0, name: 'row.count');
@@ -43,6 +74,7 @@ class CounterPage extends SignalConsumer {
 
   @override
   Widget build(BuildContext context) {
+    final counter = counterProvider(context);
     return Scaffold(
       body: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -50,11 +82,11 @@ class CounterPage extends SignalConsumer {
           const SizedBox(height: 64),
           Center(
             child: Text(
-              '${count()}',
+              '${counter.count()}',
               style: const TextStyle(fontSize: 36),
             ),
           ),
-          for (final (i, value) in countings.value.indexed)
+          for (final (i, value) in counter.countings.value.indexed)
             rowCount.inherited(
               // Value, not Signal. Re-read each rebuild, pushed down on change.
               stateOverride: () => value,
@@ -65,13 +97,15 @@ class CounterPage extends SignalConsumer {
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
               ElevatedButton(
-                onPressed: createCounting,
+                onPressed: counter.createCounting,
                 child: const Text('Add Counting'),
               ),
               const SizedBox(width: 16),
               ElevatedButton(
                 // Guarded — the original threw RangeError on an empty list.
-                onPressed: countings.isEmpty ? null : removeFirstCounting,
+                onPressed: counter.countings.isEmpty
+                    ? null
+                    : counter.removeFirstCounting,
                 child: const Text('Remove Counting'),
               ),
             ],
@@ -80,7 +114,7 @@ class CounterPage extends SignalConsumer {
         ],
       ),
       floatingActionButton: FloatingActionButton(
-        onPressed: () => incrementBy(5),
+        onPressed: () => counter.incrementBy(5),
         child: const Icon(Icons.add),
       ),
     );
@@ -96,6 +130,7 @@ class _CountingRow extends SignalConsumer {
   Widget build(BuildContext context) {
     // rowCount(context) == of(context).watch(context) — value AND subscription.
     // This is what `counter()` was missing.
+    final counter = counterProvider(context);
     final value = rowCount(context);
 
     return Padding(
@@ -103,7 +138,7 @@ class _CountingRow extends SignalConsumer {
       child: ElevatedButton(
         // Single write. The repo is the source of truth; resync carries the
         // new value back down into this scope on the next frame.
-        onPressed: () => updateCountingAt(index, value + 1),
+        onPressed: () => counter.updateCountingAt(index, value + 1),
         child: Text('index:$index, value:$value'),
       ),
     );

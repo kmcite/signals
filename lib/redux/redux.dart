@@ -1,87 +1,89 @@
-/// Redux-style store layered on this package's own [Signal] — a single
-/// [ReduxStore] seals off direct writes and exposes state only via
-/// [ReduxStore.dispatch] through a folded [Reducer]/[Middleware] chain.
-/// [StoreRef] gives middleware and [AsyncAction] thunks read+dispatch
-/// access without the write path.
+/// Redux-style state management built on top of [Signal] via composition.
+///
+/// Dispatches actions through a folded [Reducer]/[Middleware] chain to mutate
+/// state, while exposing [ReadonlySignal] reactivity for Flutter widgets and
+/// computed dependencies.
 library;
 
 import 'dart:async';
 
-import '../injected/reactive_core.dart';
-import '../observer/system_observer.dart';
+import '../core/reactive_core.dart';
 
 // ─────────────────────────── types ───────────────────────────
 
 typedef Reducer<S, A> = S Function(S state, A action);
 typedef Dispatch<A> = FutureOr<void> Function(A action);
 
-typedef Middleware<S, A> =
-    FutureOr<void> Function(
-      StoreRef<S, A> store,
-      A action,
-      Dispatch<A> next,
-    );
-
-/// Read + dispatch, no setter. Extends ReadonlySignal so middleware and
-/// thunks get the full reactive surface (.value, .watch, use in computed)
-/// without any write path.
-abstract interface class StoreRef<S, A> implements ReadonlySignal<S> {
-  S get state; // non-reactive peek
-  FutureOr<void> dispatch(A action);
-  bool get isDisposed;
-}
-
-/// Performs effects instead of reducing. Never reaches the reducer.
-abstract interface class AsyncAction<S, A> {
-  Future<void> run(StoreRef<S, A> store);
-}
+typedef Middleware<S, A> = FutureOr<void> Function(
+  ReduxStore<S, A> store,
+  A action,
+  Dispatch<A> next,
+);
 
 // ─────────────────────────── store ───────────────────────────
 
-class ReduxStore<S, A> extends Signal<S> implements StoreRef<S, A> {
+/// A Redux store composed around a private [Signal].
+///
+/// Implements [ReadonlySignal<S>] to guarantee that outside consumers can only
+/// mutate state by dispatching actions through [dispatch] or `store(action)`.
+class ReduxStore<S, A> implements ReadonlySignal<S> {
   ReduxStore(
-    super.initialState,
+    S initialState,
     this.reducer, {
     List<Middleware<S, A>> middleware = const [],
-    super.name,
-    super.transient,
-  }) {
+    String? name,
+    bool transient = false,
+  }) : _storage = Signal<S>(initialState, name: name, transient: transient) {
     _chain = _build(middleware);
-    SystemObserver.instance?.onReduxInit(this, peek());
   }
 
   final Reducer<S, A> reducer;
+  final Signal<S> _storage;
   late final Dispatch<A> _chain;
+
+  final Map<Object, ReadonlySignal<Object?>> _selectCache = {};
+  final List<Dispose> _cleanups = [];
   bool _disposed = false;
 
+  String? get name => _storage.name;
+
   @override
+  bool get disposed => _disposed || _storage.disposed;
+
+  bool get isDisposed => disposed;
+
+  @override
+  S get value => _storage.value;
+
+  /// Untracked read of the current state.
   S get state => peek();
 
   @override
-  bool get isDisposed => _disposed;
-
-  /// Seal every inherited write path — state changes only through dispatch.
-  @override
-  set value(S _) => throw StateError('ReduxStore: mutate via dispatch()');
+  S peek() => _storage.peek();
 
   @override
-  bool set(S next, {bool Function(S current, S next)? equals}) =>
-      throw StateError('ReduxStore: mutate via dispatch()');
+  Dispose subscribe(void Function(S value) listener) =>
+      _storage.subscribe(listener);
 
-  @override
+  /// When called with no arguments, performs a tracked read of [value].
+  /// When called with [action], dispatches the action and returns [peek].
+  S call([A? action]) {
+    if (action != null) {
+      dispatch(action);
+      return peek();
+    }
+    return value;
+  }
+
+  /// Dispatches [action] through the middleware chain down to the [reducer].
   FutureOr<void> dispatch(A action) {
     if (_disposed) return null;
-    try {
-      return _chain(action);
-    } catch (error, stackTrace) {
-      SystemObserver.instance?.onReduxError(this, action, error, stackTrace);
-      rethrow;
-    }
+    return _chain(action);
   }
 
   /// Fold the chain once at construction, not per dispatch.
   Dispatch<A> _build(List<Middleware<S, A>> middleware) {
-    Dispatch<A> next = _apply; // innermost link = the reducer
+    Dispatch<A> next = _apply;
     for (final m in middleware.reversed) {
       final downstream = next;
       next = (a) => m(this, a, downstream);
@@ -89,35 +91,62 @@ class ReduxStore<S, A> extends Signal<S> implements StoreRef<S, A> {
     return next;
   }
 
-  // peek(), not value — a dispatch fired from inside an effect must not
-  // register this store as that effect's dependency.
-  // super.value bypasses the sealed setter above.
   void _apply(A action) {
-    final prev = peek();
+    final prev = _storage.peek();
     final next = reducer(prev, action);
-    super.value = next;
-    SystemObserver.instance?.onReduxAction(this, action, prev, next);
+    _storage.value = next;
   }
 
-  ReadonlySignal<T> select<T>(T Function(S) fn) => computed(() => fn(value));
+  /// Derived, memoized slice of state.
+  ///
+  /// Pass [cacheKey] to reuse an existing [computed] across rebuilds.
+  ReadonlySignal<R> select<R>(
+    R Function(S state) selector, {
+    Object? cacheKey,
+    String? name,
+  }) {
+    if (cacheKey != null) {
+      final cached = _selectCache[cacheKey];
+      if (cached != null) return cached as ReadonlySignal<R>;
+    }
+    final c = computed<R>(() => selector(_storage.value), name: name);
+    _cleanups.add(c.dispose);
+    if (cacheKey != null) {
+      _selectCache[cacheKey] = c as ReadonlySignal<Object?>;
+    }
+    return c;
+  }
 
-  @override
   void dispose() {
+    if (_disposed) return;
     _disposed = true;
-    super.dispose();
-    SystemObserver.instance?.onReduxDispose(this);
+    for (final cleanup in _cleanups) {
+      cleanup();
+    }
+    _cleanups.clear();
+    _selectCache.clear();
+    _storage.dispose();
   }
 }
 
-// ───────────────────────── middleware ─────────────────────────
+/// Creates a [ReduxStore] instance.
+ReduxStore<S, A> reduxStore<S, A>(
+  S initialState,
+  Reducer<S, A> reducer, {
+  List<Middleware<S, A>> middleware = const [],
+  String? name,
+  bool transient = false,
+}) {
+  return ReduxStore<S, A>(
+    initialState,
+    reducer,
+    middleware: middleware,
+    name: name,
+    transient: transient,
+  );
+}
 
-/// Intercepts AsyncAction and runs it. Place LAST so upstream middleware
-/// still observes thunks. Deliberately not `async`: an async body forces
-/// every sync dispatch through a microtask and delays rebuilds by a frame.
-Middleware<S, A> asyncMiddleware<S, A>() => (store, action, next) {
-  if (action is AsyncAction<S, A>) return action.run(store);
-  return next(action);
-};
+// ───────────────────────── middleware ─────────────────────────
 
 Middleware<S, A> logger<S, A>({String tag = 'store'}) => (store, action, next) {
   final before = store.state;

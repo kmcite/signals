@@ -16,8 +16,7 @@ import 'dart:async';
 import 'package:flutter/scheduler.dart';
 import 'package:flutter/widgets.dart';
 
-import '../injected/reactive_core.dart';
-import '../observer/system_observer.dart';
+import '../core/reactive_core.dart';
 
 /// Auto-tracking widget backed by a custom Element.
 ///
@@ -101,7 +100,6 @@ class _SignalConsumerElement extends StatelessElement {
     if (!_initialized) {
       _initialized = true;
       _w.init(this); // the element IS the context
-      SystemObserver.instance?.onWidgetInit(_w, this);
     }
     super.performRebuild();
   }
@@ -124,7 +122,6 @@ class _SignalConsumerElement extends StatelessElement {
 
   void _invalidate() {
     if (!mounted || dirty) return;
-    SystemObserver.instance?.onWidgetRebuild(_w, this);
     if (SchedulerBinding.instance.schedulerPhase ==
         SchedulerPhase.persistentCallbacks) {
       // Signal written mid-frame (build/layout/paint): direct
@@ -142,7 +139,6 @@ class _SignalConsumerElement extends StatelessElement {
     _stop?.call();
     _stop = null;
     _w.dispose(this);
-    SystemObserver.instance?.onWidgetDispose(_w, this);
     _locals = null;
     super.unmount();
   }

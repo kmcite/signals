@@ -1,14 +1,10 @@
-/// A minimal, dependency-free reactive core built from scratch — the
-/// entire reactive engine this package uses instead of `signals_flutter`.
-/// Exposes `Signal`, `Computed`, `ListSignal`, `ReadonlySignal`, `Injected`,
-/// `effect`, `untracked`, and `batch`.
+/// A minimal, dependency-free reactive core built from scratch.
+///
+/// Exposes [Signal], [Computed], [ReadonlySignal], [effect], [untracked],
+/// [batch], and [isTracking].
 library;
 
 import 'package:meta/meta.dart';
-
-import '../observer/system_observer.dart';
-
-part 'injected.dart';
 
 /// Currently-running effect, if any. Reading a [Signal]'s value while an
 /// effect is on top of this stack subscribes that effect to it.
@@ -17,8 +13,7 @@ final List<_Effect?> _runStack = [];
 
 /// True while a tracked read is meaningful right now — i.e. inside a
 /// running [effect] and not inside a nested [untracked] region. Widget
-/// code uses this to fail loudly (see `watch()` in watch.dart) instead of
-/// silently never rebuilding.
+/// code uses this to fail loudly instead of silently never rebuilding.
 bool get isTracking => _runStack.isNotEmpty && _runStack.last != null;
 
 /// Runs [fn] without recording any dependency reads it performs.
@@ -39,9 +34,6 @@ final Set<_Effect> _pendingEffects = {};
 /// re-run at most once, instead of once per write.
 T batch<T>(T Function() fn) {
   _batchDepth++;
-  if (_batchDepth == 1) {
-    SystemObserver.instance?.onBatchStart();
-  }
   try {
     return fn();
   } finally {
@@ -54,16 +46,15 @@ T batch<T>(T Function() fn) {
           e._rerun();
         }
       }
-      SystemObserver.instance?.onBatchEnd();
     }
   }
 }
 
 typedef Dispose = void Function();
 
-/// The read-only contract shared by [Signal], [Computed], and [ListSignal]
-/// — enough surface for middleware, widgets, and generic consumers that
-/// only ever read.
+/// The read-only contract shared by [Signal], [Computed], and reactive
+/// collections — enough surface for middleware, widgets, and generic
+/// consumers that only ever read.
 abstract class ReadonlySignal<T> {
   T get value;
   T peek();
@@ -76,9 +67,7 @@ abstract class ReadonlySignal<T> {
 /// it; [set] notifies subscribers when the value actually changes
 /// (subject to [batch]).
 class Signal<T> implements ReadonlySignal<T> {
-  Signal(this._value, {this.name, this.transient = false}) {
-    SystemObserver.instance?.onSignalCreate(this, _value);
-  }
+  Signal(this._value, {this.name, this.transient = false});
 
   T _value;
   final String? name;
@@ -105,6 +94,7 @@ class Signal<T> implements ReadonlySignal<T> {
   set value(T next) => _write(next);
 
   /// Shorthand for [value] (tracked read): `count()` instead of `count.value`.
+  /// When [applier] is passed, applies the function to the current state and writes the result.
   T call([T Function(T current)? applier]) =>
       applier != null ? value = applier(peek()) : value;
 
@@ -119,9 +109,7 @@ class Signal<T> implements ReadonlySignal<T> {
   bool _write(T next, {bool Function(T current, T next)? equals}) {
     final same = equals != null ? equals(_value, next) : _value == next;
     if (same) return false;
-    final prev = _value;
     _value = next;
-    SystemObserver.instance?.onSignalUpdate(this, prev, next);
     _notify();
     return true;
   }
@@ -159,7 +147,6 @@ class Signal<T> implements ReadonlySignal<T> {
     if (_disposed) return;
     _disposed = true;
     _subscribers.clear();
-    SystemObserver.instance?.onSignalDispose(this);
   }
 }
 
@@ -172,13 +159,9 @@ class Computed<T> implements ReadonlySignal<T> {
   Computed(T Function() compute, {this.name}) : _compute = compute {
     final initial = untracked(compute);
     _storage = Signal<T>(initial, name: name);
-    SystemObserver.instance?.onComputedCreate(this, initial);
     _stop = effect(() {
       final next = _compute();
-      final prev = _storage.peek();
-      if (_storage.set(next)) {
-        SystemObserver.instance?.onComputedUpdate(this, prev, next);
-      }
+      _storage.set(next);
     });
   }
 
@@ -204,77 +187,11 @@ class Computed<T> implements ReadonlySignal<T> {
     _disposed = true;
     _stop();
     _storage.dispose();
-    SystemObserver.instance?.onComputedDispose(this);
   }
 }
 
 Computed<T> computed<T>(T Function() compute, {String? name}) =>
     Computed<T>(compute, name: name);
-
-/// A trackable, mutable list. Mutations copy-on-write into a fresh list
-/// and notify once, so a batch of index writes still coalesces the usual
-/// way when wrapped in [batch].
-class ListSignal<E> implements ReadonlySignal<List<E>> {
-  ListSignal(Iterable<E> initial, {this.name})
-    : _storage = Signal<List<E>>(List<E>.of(initial), name: name);
-
-  final String? name;
-  final Signal<List<E>> _storage;
-
-  @override
-  bool get disposed => _storage.disposed;
-  @override
-  List<E> get value => _storage.value;
-  @override
-  List<E> peek() => _storage.peek();
-  @override
-  Dispose subscribe(void Function(List<E> value) listener) =>
-      _storage.subscribe(listener);
-
-  int get length => peek().length;
-  bool get isEmpty => peek().isEmpty;
-  bool get isNotEmpty => peek().isNotEmpty;
-  E operator [](int index) => peek()[index];
-
-  void operator []=(int index, E element) {
-    final list = List<E>.of(peek());
-    list[index] = element;
-    _storage.set(list);
-    SystemObserver.instance?.onListSignalUpdate(
-      this,
-      '[]=',
-      '[$index] = $element',
-    );
-  }
-
-  void add(E element) {
-    final list = List<E>.of(peek())..add(element);
-    _storage.set(list);
-    SystemObserver.instance?.onListSignalUpdate(this, 'add', element);
-  }
-
-  void removeAt(int index) {
-    final list = List<E>.of(peek());
-    final removed = list.removeAt(index);
-    _storage.set(list);
-    SystemObserver.instance?.onListSignalUpdate(
-      this,
-      'removeAt',
-      'index $index: $removed',
-    );
-  }
-
-  void clear() {
-    _storage.set(<E>[]);
-    SystemObserver.instance?.onListSignalUpdate(this, 'clear', null);
-  }
-
-  void dispose() => _storage.dispose();
-}
-
-ListSignal<E> listSignal<E>(Iterable<E> initial, {String? name}) {
-  return ListSignal<E>(initial, name: name);
-}
 
 class _Effect {
   _Effect(this._fn);
@@ -324,9 +241,7 @@ class _Effect {
 }
 
 /// Runs [fn] immediately and re-runs it whenever any signal it read
-/// changes. Returns a [Dispose] callback that stops future re-runs — this
-/// is also what powers [Injected]'s auto-derivation, `Signal.subscribe`,
-/// and the widget-rebuild binding in watch.dart.
+/// changes. Returns a [Dispose] callback that stops future re-runs.
 Dispose effect(void Function() fn) {
   final e = _Effect(fn);
   e.run();

@@ -1,8 +1,7 @@
 import 'dart:async';
 
-import '../observer/system_observer.dart';
+import '../core/reactive_core.dart';
 import 'async_state.dart';
-import 'reactive_core.dart';
 
 enum AsyncSourceType { future, stream }
 
@@ -14,7 +13,7 @@ enum AsyncSourceType { future, stream }
 /// - Out-of-order race condition protection via epoch tokens.
 /// - Full lifecycle management: [AsyncInitial], [AsyncLoading], [AsyncData], [AsyncError].
 /// - Refresh, retry, optimistic mutation, and manual overrides.
-/// - Native integration with [SystemObserver], [SignalConsumer], and [effect].
+/// - Native integration with [SignalConsumer] and [effect].
 class InjectedAsync<T> implements ReadonlySignal<AsyncState<T>> {
   /// Creates an [InjectedAsync] backed by a [Future] factory.
   InjectedAsync.future(
@@ -69,8 +68,6 @@ class InjectedAsync<T> implements ReadonlySignal<AsyncState<T>> {
       AsyncState<T>.initial(_initialData),
       name: name != null ? '$name.state' : 'InjectedAsync<$T>',
     );
-
-    SystemObserver.instance?.onAsyncCreate(this, _storage.peek());
 
     if (autoStart) {
       _startTracking();
@@ -138,17 +135,14 @@ class InjectedAsync<T> implements ReadonlySignal<AsyncState<T>> {
   /// Optimistically updates or overrides the current state with [nextData].
   void mutate(T nextData) {
     if (_disposed) return;
-    _setState(AsyncState<T>.data(nextData), 'mutate');
+    _setState(AsyncState<T>.data(nextData));
   }
 
   /// Manually sets the error state.
   void setError(Object error, [StackTrace? stackTrace]) {
     if (_disposed) return;
     final st = stackTrace ?? StackTrace.current;
-    _setState(
-      AsyncState<T>.error(error, st, peek().data),
-      'setError',
-    );
+    _setState(AsyncState<T>.error(error, st, peek().data));
   }
 
   /// Resets state back to [AsyncInitial] or re-evaluates.
@@ -157,14 +151,14 @@ class InjectedAsync<T> implements ReadonlySignal<AsyncState<T>> {
     _epoch++;
     _streamSubscription?.cancel();
     _streamSubscription = null;
-    _setState(AsyncState<T>.initial(_initialData), 'reset');
+    _setState(AsyncState<T>.initial(_initialData));
   }
 
   Future<T?> _execute() async {
     final currentEpoch = ++_epoch;
     final previousData = peek().data;
 
-    _setState(AsyncState<T>.loading(previousData), 'loading');
+    _setState(AsyncState<T>.loading(previousData));
 
     if (_sourceType == AsyncSourceType.future) {
       try {
@@ -172,14 +166,13 @@ class InjectedAsync<T> implements ReadonlySignal<AsyncState<T>> {
         final result = await future;
         if (_disposed || currentEpoch != _epoch) return null;
 
-        _setState(AsyncState<T>.data(result), 'data');
+        _setState(AsyncState<T>.data(result));
         _onData?.call(result);
         return result;
       } catch (e, s) {
         if (_disposed || currentEpoch != _epoch) return null;
 
-        _setState(AsyncState<T>.error(e, s, previousData), 'error');
-        SystemObserver.instance?.onAsyncError(this, e, s);
+        _setState(AsyncState<T>.error(e, s, previousData));
         _onError?.call(e, s);
         return null;
       }
@@ -192,33 +185,27 @@ class InjectedAsync<T> implements ReadonlySignal<AsyncState<T>> {
         _streamSubscription = stream.listen(
           (data) {
             if (_disposed || currentEpoch != _epoch) return;
-            _setState(AsyncState<T>.data(data), 'streamData');
+            _setState(AsyncState<T>.data(data));
             _onData?.call(data);
           },
           onError: (Object e, StackTrace s) {
             if (_disposed || currentEpoch != _epoch) return;
-            _setState(AsyncState<T>.error(e, s, peek().data), 'streamError');
-            SystemObserver.instance?.onAsyncError(this, e, s);
+            _setState(AsyncState<T>.error(e, s, peek().data));
             _onError?.call(e, s);
           },
         );
         return null;
       } catch (e, s) {
         if (_disposed || currentEpoch != _epoch) return null;
-        _setState(AsyncState<T>.error(e, s, previousData), 'streamSetupError');
-        SystemObserver.instance?.onAsyncError(this, e, s);
+        _setState(AsyncState<T>.error(e, s, previousData));
         _onError?.call(e, s);
         return null;
       }
     }
   }
 
-  void _setState(AsyncState<T> next, String reason) {
-    final prev = _storage.peek();
-    final changed = _storage.set(next);
-    if (changed) {
-      SystemObserver.instance?.onAsyncUpdate(this, prev, next, reason);
-    }
+  void _setState(AsyncState<T> next) {
+    _storage.set(next);
   }
 
   /// Pattern-matches over the current state.
@@ -262,13 +249,11 @@ class InjectedAsync<T> implements ReadonlySignal<AsyncState<T>> {
     _dependencyEffect = null;
     _streamSubscription?.cancel();
     _streamSubscription = null;
-    SystemObserver.instance?.onAsyncDispose(this);
     _storage.dispose();
   }
 
   @override
-  String toString() =>
-      'InjectedAsync<$T>(${name ?? '-'}: ${peek()})';
+  String toString() => 'InjectedAsync<$T>(${name ?? '-'}: ${peek()})';
 }
 
 /// Creates an [InjectedAsync] backed by a [Future] factory.

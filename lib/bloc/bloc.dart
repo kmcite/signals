@@ -21,7 +21,7 @@ import 'dart:io';
 
 import 'package:flutter/foundation.dart';
 
-import '../injected/reactive_core.dart';
+import '../core/reactive_core.dart';
 
 typedef EventHandler<E, S> = FutureOr<void> Function(E event, Emitter<S> emit);
 typedef StateEquals<S> = bool Function(S previous, S next);

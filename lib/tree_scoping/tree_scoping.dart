@@ -12,10 +12,11 @@
 library;
 
 import 'dart:async';
+
 import 'package:flutter/widgets.dart';
 
-import '../injected/reactive_core.dart';
-import '../observer/system_observer.dart';
+import '../core/reactive_core.dart';
+import '../injected/injected.dart';
 import '../signal_consumer/signal_consumer.dart';
 
 /// Scoping token and manager for subtree-overridable [Injected] state.
@@ -36,14 +37,10 @@ class TreeScoping<T> {
   /// Creates a [TreeScoping] that only exists when overridden in a subtree (Type 2: Scoped Only).
   ///
   /// Reading this token outside of an enclosing [inherited] subtree throws a [StateError].
-  TreeScoping.scoped({this.name})
-    : _create = null,
-      _hasGlobal = false;
+  TreeScoping.scoped({this.name}) : _create = null, _hasGlobal = false;
 
   /// Alias for [TreeScoping.scoped] (Type 2: Scoped Only).
-  TreeScoping.overrideOnly({this.name})
-    : _create = null,
-      _hasGlobal = false;
+  TreeScoping.overrideOnly({this.name}) : _create = null, _hasGlobal = false;
 
   /// Creates a [TreeScoping] that wraps an existing global [Injected] instance.
   TreeScoping.fromInjected(Injected<T> injected, {this.name})
@@ -248,7 +245,11 @@ class _Scope<T> extends StatefulWidget {
   final T Function()? defaultCreate;
   final WidgetBuilder builder;
   final WidgetBuilder? loading;
-  final Widget Function(BuildContext context, Object error, StackTrace stackTrace)?
+  final Widget Function(
+    BuildContext context,
+    Object error,
+    StackTrace stackTrace,
+  )?
   error;
 
   @override
@@ -271,7 +272,6 @@ class _ScopeState<T> extends State<_Scope<T>> {
     if (widget.injectedOverride != null) {
       _injected = widget.injectedOverride!();
       _ownsInjected = false;
-      SystemObserver.instance?.onTreeScopeCreate(widget.token, _injected);
       return;
     }
 
@@ -290,7 +290,6 @@ class _ScopeState<T> extends State<_Scope<T>> {
       } else {
         _injected = _createInjected(result);
         _ownsInjected = true;
-        SystemObserver.instance?.onTreeScopeCreate(widget.token, _injected);
       }
     } catch (e, s) {
       _fail(e, s);
@@ -300,7 +299,9 @@ class _ScopeState<T> extends State<_Scope<T>> {
   Injected<T> _createInjected(T value) {
     return Injected<T>(
       () => value,
-      name: widget.token.name != null ? '${widget.token.name}.scoped' : '$T.scoped',
+      name: widget.token.name != null
+          ? '${widget.token.name}.scoped'
+          : '$T.scoped',
     );
   }
 
@@ -311,7 +312,6 @@ class _ScopeState<T> extends State<_Scope<T>> {
       _ownsInjected = true;
       _error = null;
       _stack = null;
-      SystemObserver.instance?.onTreeScopeOverride(widget.token, value, isAsync: true);
     });
   }
 
@@ -333,7 +333,6 @@ class _ScopeState<T> extends State<_Scope<T>> {
         if (result is! Future<T>) {
           if (_injected!.peek() != result) {
             _injected!.state = result;
-            SystemObserver.instance?.onTreeScopeOverride(widget.token, result);
           }
         }
       } catch (_) {
@@ -344,7 +343,6 @@ class _ScopeState<T> extends State<_Scope<T>> {
 
   @override
   void dispose() {
-    SystemObserver.instance?.onTreeScopeDispose(widget.token);
     if (_ownsInjected) {
       _injected?.dispose();
     }
@@ -390,8 +388,7 @@ class _Marker extends InheritedWidget {
   final _Marker? parent;
 
   /// Traverses ancestors to find the [Injected] matching [t].
-  Injected? find(Object t) =>
-      identical(t, token) ? injected : parent?.find(t);
+  Injected? find(Object t) => identical(t, token) ? injected : parent?.find(t);
 
   @override
   bool updateShouldNotify(_Marker old) => false;

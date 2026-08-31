@@ -1,4 +1,8 @@
-part of 'reactive_core.dart';
+/// [Injected] reactive primitive with automatic dependency tracking,
+/// manual overrides, and state interception.
+library;
+
+import '../core/reactive_core.dart';
 
 /// Shapes every transition. Return `next` to accept, a modified value
 /// to rewrite, or `current` to veto.
@@ -8,9 +12,6 @@ typedef StateInterceptor<T> = T Function(T current, T next);
 /// whenever a dependency read inside [creator] changes, but can also be
 /// mutated directly via [value]/[state]/[set]/[update] — a manual write
 /// sticks until the next dependency-driven re-derive overwrites it.
-///
-/// Built entirely on the from-scratch core in this library (a private
-/// trackable cell + [effect]) — no external reactive library involved.
 class Injected<T> {
   Injected(
     T Function() creator, {
@@ -32,7 +33,6 @@ class Injected<T> {
       }
     }
     _signal = Signal<T>(first, name: name);
-    SystemObserver.instance?.onInjectedCreate(this, first);
 
     // Tracks creator's dependencies and re-derives on every change,
     // including this first run (redundant vs. the untracked call above,
@@ -41,8 +41,7 @@ class Injected<T> {
       final T v;
       try {
         v = _creator();
-      } catch (e, s) {
-        SystemObserver.instance?.onInjectedError(this, e, s);
+      } catch (e) {
         return; // hold last good value
       }
       _overridden = false;
@@ -82,6 +81,10 @@ class Injected<T> {
   T get state => value;
   set state(T next) => value = next;
 
+  /// Shorthand for [value] (tracked read): `injected()` or with [applier] `injected((s) => s + 1)`.
+  T call([T Function(T current)? applier]) =>
+      applier != null ? value = applier(peek()) : value;
+
   /// Method form of `value =`, handy as a tear-off (e.g. `onTap: () => c.set(c.state + 1)`).
   void set(T next) => value = next;
 
@@ -113,10 +116,7 @@ class Injected<T> {
     final v = _interceptor == null
         ? next
         : untracked(() => _interceptor(current, next));
-    final changed = _signal.set(v);
-    if (changed) {
-      SystemObserver.instance?.onInjectedUpdate(this, current, v, verb);
-    }
+    _signal.set(v);
   }
 
   void dispose() {
@@ -124,6 +124,5 @@ class Injected<T> {
     _disposed = true;
     _reactionDisposer?.call();
     _stop();
-    SystemObserver.instance?.onInjectedDispose(this);
   }
 }
