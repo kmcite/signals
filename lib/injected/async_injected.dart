@@ -1,7 +1,11 @@
 import 'dart:async';
 
-import '../core/reactive_core.dart';
+import '../core/signals.dart';
+import '../core/debug_events.dart';
 import 'async_state.dart';
+
+/// Every [InjectedAsync] created and not yet [InjectedAsync.dispose]d.
+final debugInjectedAsync = <InjectedAsync<dynamic>>{};
 
 enum AsyncSourceType { future, stream }
 
@@ -64,6 +68,7 @@ class InjectedAsync<T> implements ReadonlySignal<AsyncState<T>> {
   bool _disposed = false;
 
   void _init(bool autoStart) {
+    debugInjectedAsync.add(this);
     _storage = Signal<AsyncState<T>>(
       AsyncState<T>.initial(_initialData),
       name: name != null ? '$name.state' : 'InjectedAsync<$T>',
@@ -126,6 +131,7 @@ class InjectedAsync<T> implements ReadonlySignal<AsyncState<T>> {
   /// Re-executes the future or re-subscribes to the stream.
   Future<T?> refresh() async {
     if (_disposed) return null;
+    emitDebugEvent(kDebugCategoryInjected, '${name ?? 'injectedAsync'} refresh');
     return _execute();
   }
 
@@ -152,6 +158,7 @@ class InjectedAsync<T> implements ReadonlySignal<AsyncState<T>> {
     _streamSubscription?.cancel();
     _streamSubscription = null;
     _setState(AsyncState<T>.initial(_initialData));
+    emitDebugEvent(kDebugCategoryInjected, '${name ?? 'injectedAsync'} reset');
   }
 
   Future<T?> _execute() async {
@@ -167,12 +174,22 @@ class InjectedAsync<T> implements ReadonlySignal<AsyncState<T>> {
         if (_disposed || currentEpoch != _epoch) return null;
 
         _setState(AsyncState<T>.data(result));
+        emitDebugEvent(
+          kDebugCategoryInjected,
+          '${name ?? 'injectedAsync'} data',
+          '$result',
+        );
         _onData?.call(result);
         return result;
       } catch (e, s) {
         if (_disposed || currentEpoch != _epoch) return null;
 
         _setState(AsyncState<T>.error(e, s, previousData));
+        emitDebugEvent(
+          kDebugCategoryInjected,
+          '${name ?? 'injectedAsync'} error',
+          '$e\n$s',
+        );
         _onError?.call(e, s);
         return null;
       }
@@ -186,11 +203,21 @@ class InjectedAsync<T> implements ReadonlySignal<AsyncState<T>> {
           (data) {
             if (_disposed || currentEpoch != _epoch) return;
             _setState(AsyncState<T>.data(data));
+            emitDebugEvent(
+              kDebugCategoryInjected,
+              '${name ?? 'injectedAsync'} data',
+              '$data',
+            );
             _onData?.call(data);
           },
           onError: (Object e, StackTrace s) {
             if (_disposed || currentEpoch != _epoch) return;
             _setState(AsyncState<T>.error(e, s, peek().data));
+            emitDebugEvent(
+              kDebugCategoryInjected,
+              '${name ?? 'injectedAsync'} error',
+              '$e\n$s',
+            );
             _onError?.call(e, s);
           },
         );
@@ -198,6 +225,11 @@ class InjectedAsync<T> implements ReadonlySignal<AsyncState<T>> {
       } catch (e, s) {
         if (_disposed || currentEpoch != _epoch) return null;
         _setState(AsyncState<T>.error(e, s, previousData));
+        emitDebugEvent(
+          kDebugCategoryInjected,
+          '${name ?? 'injectedAsync'} error',
+          '$e\n$s',
+        );
         _onError?.call(e, s);
         return null;
       }
@@ -244,6 +276,7 @@ class InjectedAsync<T> implements ReadonlySignal<AsyncState<T>> {
   void dispose() {
     if (_disposed) return;
     _disposed = true;
+    debugInjectedAsync.remove(this);
     _epoch++;
     _dependencyEffect?.call();
     _dependencyEffect = null;

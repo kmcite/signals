@@ -5,234 +5,159 @@
 /// [Override] lets a scope substitute a value for testing/composition.
 library;
 
-import 'dart:async' show StreamController;
-
-import 'package:flutter/foundation.dart';
+import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter/widgets.dart';
 
-typedef ProviderFactory<T> = T Function(BuildContext context);
+typedef Create<T> = T Function(BuildContext context);
 
-final class Provider<T> {
-  final ProviderFactory<T> _factory;
-  final String name;
-
-  Provider(this._factory, {String? name}) : name = name ?? 'Provider<$T>';
-
-  /// single call site — works because `call` is a *class* member
-  T call(BuildContext context) =>
-      ProviderContainer.of(context)._resolve<T>(this);
-
-  Override overrideWith(T value) => Override._(this, value);
-}
-
-Provider<T> provider<T>(ProviderFactory<T> f, {String? name}) =>
-    Provider<T>(f, name: name);
-
-final class Override {
-  final Provider provider;
-  final Object? value;
-  const Override._(this.provider, this.value);
-}
-
-/// Marker wrapper so we know which cache entries were injected via
-/// [Override] (not owned, must not be disposed by this container) vs
-/// created locally by a factory (owned, must be disposed).
-final class _CacheEntry {
-  final Object? value;
-  final bool owned;
-  const _CacheEntry(this.value, {required this.owned});
-}
-
-/// -----------------------------
-/// Container (owned by a scope element, not a global)
-/// -----------------------------
-final class ProviderContainer {
-  final ProviderContainer? parent;
-  final String name;
-  final _cache = <Provider, _CacheEntry>{};
-
-  // Debug-only: tracks every container a given Provider identity has been
-  // resolved/created in, so we can warn if a supposedly-singleton provider
-  // gets created in more than one place.
-  static final Map<Provider, Set<ProviderContainer>> _debugCreationSites = {};
-
-  bool _disposed = false;
-
-  ProviderContainer({
-    this.parent,
+class Provider<T> {
+  Provider(
+    this._factory, {
     String? name,
-    List<Override> overrides = const [],
-  }) : name = name ?? 'container#${identityHashCode(overrides)}' {
-    for (final o in overrides) {
-      _cache[o.provider] = _CacheEntry(o.value, owned: false);
-    }
-  }
+  }) : name = name ?? 'Provider<$T>';
 
-  // Resolved lazily, fresh, on every call.
-  BuildContext? _scopeContext;
+  final Create<T> _factory;
 
-  static ProviderContainer of(BuildContext context) {
-    final el = context.getElementForInheritedWidgetOfExactType<_ScopeMarker>();
-    if (el == null) {
-      throw StateError(
-        'ProviderContainer.of() called with a context that has no '
-        'ProviderScope above it. Wrap this subtree in a ProviderScope.',
-      );
-    }
-    return (el.widget as _ScopeMarker).container;
-  }
+  /// Debug name shown in overlay / error messages.
+  final String name;
 
-  T _resolve<T>(Provider<T> def) {
-    if (_disposed) {
-      throw StateError(
-        'Tried to resolve "${def.name}" on container "$name" after it was '
-        'disposed.',
-      );
-    }
+  /// Resolve this provider from [context] (same as `context(provider)`).
+  T call(BuildContext context) => context(this);
+}
 
-    final local = _cache[def];
-    if (local != null) return local.value as T;
-
-    // reuse an ancestor instance if one already exists
-    for (var c = parent; c != null; c = c.parent) {
-      final found = c._cache[def];
-      if (found != null) return found.value as T;
-    }
-
-    // create here, with THIS scope's context
-    final ctx = _scopeContext;
-    if (ctx == null) {
-      throw StateError(
-        'Container "$name" has no context yet — provider "${def.name}" '
-        'was resolved before the ProviderScope finished building.',
-      );
-    }
-
-    if (kDebugMode) {
-      final sites = _debugCreationSites.putIfAbsent(def, () => {});
-      sites.add(this);
-      if (sites.length > 1) {
-        debugPrint(
-          'Warning: provider "${def.name}" has been created in '
-          '${sites.length} different containers (${sites.map((c) => c.name).join(", ")}). '
-          'If it is meant to be a singleton, make sure it is resolved from '
-          'a shared ancestor scope before nested scopes request it.',
+class LazyProvider<T> extends Provider<T> {
+  LazyProvider({String? name})
+      : super(
+          (_) => throw UnimplementedError(
+            'LazyProvider has no factory — supply an Override in ProviderScope.',
+          ),
+          name: name ?? 'LazyProvider<$T>',
         );
-      }
-    }
 
-    final value = def._factory(ctx);
-    _cache[def] = _CacheEntry(value, owned: true);
-    return value;
+  Override<T> override(T value) => Override(this, value);
+}
+
+Provider<T> provider<T>(Create<T> create, {String? name}) =>
+    Provider<T>(create, name: name);
+
+LazyProvider<T> lazyProvider<T>({String? name}) => LazyProvider<T>(name: name);
+
+typedef Override<T> = MapEntry<Provider<T>, T>;
+
+/// -----------------------------
+/// Container (per scope)
+/// -----------------------------
+class ProviderContainer {
+  ProviderContainer(this.overrides) {
+    for (final override in overrides) {
+      _instances[override.key] = override.value;
+    }
   }
 
-  void disposeAll() {
-    _disposed = true;
-    for (final entry in _cache.values) {
-      // Only dispose values this container actually created — never
-      // something injected via overrideWith(), which some other owner
-      // is responsible for.
-      if (!entry.owned) continue;
-      final v = entry.value;
-      if (v is ChangeNotifier) {
-        v.dispose();
-      } else if (v is ChangeNotifier Function()) {
-        // no-op placeholder to keep type promotion happy in case of
-        // future variants; real dispatch happens below.
-      } else if (v is StreamController) {
-        v.close();
-      } else if (v is Sink) {
-        v.close();
-      } else {
-        // Fallback: duck-type anything exposing a no-arg dispose()/close()
-        // so custom classes aren't silently leaked.
-        try {
-          (v as dynamic).dispose();
-        } catch (_) {
-          try {
-            (v as dynamic).close();
-          } catch (_) {
-            // genuinely not disposable — fine.
-          }
-        }
-      }
+  final List<Override> overrides;
+  final _instances = <Provider, dynamic>{};
+
+  /// Resolved overrides and lazily-created instances (debug / introspection).
+  Map<Provider, dynamic> get container => Map.unmodifiable(_instances);
+
+  /// Returns a cached or override value from this container only.
+  T? readCached<T>(Provider<T> key) {
+    if (!_instances.containsKey(key)) return null;
+    return _instances[key] as T;
+  }
+
+  /// Replaces override entries when a [ProviderScope] rebuilds with new overrides.
+  void applyOverrides(List<Override> next) {
+    for (final entry in next) {
+      _instances[entry.key] = entry.value;
     }
-    _cache.clear();
+  }
+
+  /// Creates via [key]'s factory when absent, stores the result, and returns it.
+  T readOrCreate<T>(Provider<T> key, BuildContext context) {
+    final existing = readCached<T>(key);
+    if (existing != null) return existing;
+    final created = key._factory(context);
+    _instances[key] = created;
+    return created;
   }
 }
 
 /// -----------------------------
 /// Scope
 /// -----------------------------
-class ProviderScope extends StatefulWidget {
-  final Widget child;
-  final List<Override> overrides;
-  const ProviderScope({
+
+/// Every [ProviderContainer] owned by a mounted [ProviderScope]. The debug
+/// UI enumerates these to inspect per-scope cached providers.
+final debugProviderContainers = <ProviderContainer>[];
+
+class ProviderScope extends InheritedWidget {
+  ProviderScope({
     super.key,
-    required this.child,
     this.overrides = const [],
-  });
-
-  @override
-  State<ProviderScope> createState() => _ProviderScopeState();
-}
-
-class _ProviderScopeState extends State<ProviderScope> {
-  late final ProviderContainer _container;
-
-  @override
-  void initState() {
-    super.initState();
-    final parentEl = context
-        .getElementForInheritedWidgetOfExactType<_ScopeMarker>();
-    _container = ProviderContainer(
-      parent: (parentEl?.widget as _ScopeMarker?)?.container,
-      overrides: widget.overrides,
-    );
+    required super.child,
+  }) : providerContainer = ProviderContainer(overrides) {
+    debugProviderContainers.add(providerContainer);
   }
 
+  final List<Override> overrides;
+  final ProviderContainer providerContainer;
+
   @override
-  void didUpdateWidget(ProviderScope oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    if (!listEquals(oldWidget.overrides, widget.overrides)) {
-      assert(
-        false,
-        'ProviderScope.overrides changed after the scope was created. '
-        'Overrides are fixed at construction time — give the ProviderScope '
-        'a new key to force recreation instead of mutating overrides.',
-      );
-      if (kDebugMode) {
-        debugPrint(
-          'Warning: ProviderScope "${_container.name}" received new '
-          'overrides on rebuild; they will NOT be applied. Use a new key '
-          'to force recreation if you need this.',
-        );
-      }
+  bool updateShouldNotify(ProviderScope oldWidget) => false;
+
+  @override
+  InheritedElement createElement() => _ProviderScopeElement(this);
+}
+
+class _ProviderScopeElement extends InheritedElement {
+  _ProviderScopeElement(super.widget);
+
+  @override
+  void update(ProviderScope newWidget) {
+    super.update(newWidget);
+    final oldWidget = widget as ProviderScope;
+    if (!listEquals(oldWidget.overrides, newWidget.overrides)) {
+      newWidget.providerContainer.applyOverrides(newWidget.overrides);
     }
   }
 
   @override
-  void dispose() {
-    _container.disposeAll();
-    super.dispose();
+  void unmount() {
+    debugProviderContainers.remove((widget as ProviderScope).providerContainer);
+    super.unmount();
   }
-
-  @override
-  Widget build(BuildContext context) => _ScopeMarker(
-    container: _container,
-    child: Builder(
-      builder: (inner) {
-        _container._scopeContext = inner;
-        return widget.child;
-      },
-    ),
-  );
 }
 
-class _ScopeMarker extends InheritedWidget {
-  final ProviderContainer container;
-  const _ScopeMarker({required this.container, required super.child});
+extension ProviderExtension on BuildContext {
+  /// Resolves [key] from the nearest [ProviderScope] upward.
+  ///
+  /// Walks ancestor scopes for a cached value or override first; if none
+  /// exists, lazily creates once in the nearest scope and caches it there.
+  T call<T>(Provider<T> key) {
+    final nearest = dependOnInheritedWidgetOfExactType<ProviderScope>();
+    if (nearest == null) {
+      throw StateError(
+        'Provider<${key.name}> read with no ProviderScope ancestor. '
+        'Wrap the app in ProviderScope.',
+      );
+    }
 
-  @override
-  bool updateShouldNotify(_ScopeMarker old) => container != old.container;
+    Object? hit;
+    visitAncestorElements((element) {
+      if (element.widget is! ProviderScope) return true;
+      final cached = (element.widget as ProviderScope)
+          .providerContainer
+          .readCached<T>(key);
+      if (cached != null) {
+        hit = cached;
+        return false;
+      }
+      return true;
+    });
+
+    if (hit != null) return hit as T;
+
+    return nearest.providerContainer.readOrCreate(key, this);
+  }
 }

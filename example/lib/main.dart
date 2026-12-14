@@ -1,145 +1,171 @@
 import 'package:flutter/material.dart';
 import 'package:signals/signals.dart';
 
-void main() => runApp(const ProviderScope(child: ExampleApp()));
+import 'screens/bloc_screen.dart';
+import 'screens/collections_screen.dart';
+import 'screens/core_screen.dart';
+import 'screens/injected_screen.dart';
+import 'screens/providers_screen.dart';
+import 'screens/redux_screen.dart';
+import 'screens/router_screen.dart';
+import 'screens/timers_screen.dart';
+import 'screens/tree_scoping_screen.dart';
 
-/// REPOSITORY LAYER
-
-final counterRepository = provider(
-  (f) => CounterRepository(
-    f,
-    signal(66, name: 'repository.count'),
-  ),
-);
-
-class CounterRepository {
-  final BuildContext context;
-  const CounterRepository(this.context, this.count);
-  final Signal<int> count;
-  void incrementCounter() => count.value++;
-  void decrementCounter() => count.value--;
+/// Every destination of the app, handled by a single root [SignalRouter].
+enum AppRoute {
+  dashboard,
+  core,
+  collections,
+  injected,
+  bloc,
+  redux,
+  providers,
+  timers,
+  treeScoping,
+  routerDemo,
+  branchedShell,
 }
 
-final counterProvider = provider(
-  (f) => CounterProvider(
-    counterRepository(f),
-    listSignal<int>(
-      [],
-      name: 'repository.countings',
-    ),
-    computed(() => counterRepository(f).count()),
-  ),
+void main() => runApp(
+  // ProviderScope enables the riverpod-style DI module; DebugOverlay adds a
+  // floating button that opens a live inspector of every reactive node.
+  ProviderScope(child: DebugOverlay(child: SignalsDemoApp())),
 );
 
-/// CONTROLLER LAYER
-class CounterProvider {
-  final ListSignal<int> countings;
-  final Computed<int> count;
-
-  void createCounting([int value = 0]) => countings.add(value);
-  void removeCountingAt(int index) => countings.removeAt(index);
-  void updateCountingAt(int index, int value) => countings[index] = value;
-  final CounterRepository counterRepository;
-
-  const CounterProvider(
-    this.counterRepository,
-    this.countings,
-    this.count,
-  );
-  void removeFirstCounting() => removeCountingAt(0);
-  void incrementBy(int by) => batch(() {
-    for (var i = 0; i < by; i++) {
-      counterRepository.incrementCounter();
-    }
-  });
-}
-
-/// Scoped per row. Default 0 is only ever used if read outside a scope.
-final rowCount = TreeScoping<int>(() => 0, name: 'row.count');
-
-/// UI LAYER
-
-class ExampleApp extends SignalConsumer {
-  const ExampleApp({super.key});
+class SignalsDemoApp extends StatefulWidget {
+  const SignalsDemoApp({super.key});
 
   @override
-  Widget build(BuildContext context) => MaterialApp(
-    debugShowCheckedModeBanner: false,
-    home: const CounterPage(),
-  );
+  State<SignalsDemoApp> createState() => _SignalsDemoAppState();
 }
 
-class CounterPage extends SignalConsumer {
-  const CounterPage({super.key});
+class _SignalsDemoAppState extends State<SignalsDemoApp> {
+  // The root router IS the app's navigation: dashboard at the bottom of the
+  // stack, feature screens pushed on top. No guards here — guard behaviour
+  // is demoed inside the SignalRouter feature screen itself.
+  late final SignalRouter<AppRoute> router = SignalRouter<AppRoute>(
+    initialRoute: AppRoute.dashboard,
+    name: 'root_router',
+    builder: _buildRoute,
+  );
+
+  Widget _buildRoute(AppRoute route) => switch (route) {
+    AppRoute.dashboard => const DashboardScreen(),
+    AppRoute.core => const CoreScreen(),
+    AppRoute.collections => const CollectionsScreen(),
+    AppRoute.injected => const InjectedScreen(),
+    AppRoute.bloc => const BlocScreen(),
+    AppRoute.redux => const ReduxScreen(),
+    AppRoute.providers => const ProvidersScreen(),
+    AppRoute.timers => const TimersScreen(),
+    AppRoute.treeScoping => const TreeScopingScreen(),
+    AppRoute.routerDemo => const RouterDemoPage(),
+    AppRoute.branchedShell => const BranchedShellDemoPage(),
+  };
+
+  @override
+  void dispose() {
+    router.dispose();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
-    final counter = counterProvider(context);
+    return MaterialApp.router(
+      title: 'signals demo',
+      debugShowCheckedModeBanner: false,
+      theme: ThemeData(colorSchemeSeed: Colors.indigo, useMaterial3: true),
+      routerConfig: router,
+    );
+  }
+}
+
+/// Home: a grid of cards, one per feature module.
+class DashboardScreen extends StatelessWidget {
+  const DashboardScreen({super.key});
+
+  static const _cards = [
+    (Icons.flash_on, 'Core signals', 'signal, computed, effect, batch, Node', AppRoute.core),
+    (Icons.list, 'Collections', 'listSignal, setSignal, mapSignal', AppRoute.collections),
+    (Icons.autorenew, 'Injected', 'derived state & injectedFuture', AppRoute.injected),
+    (Icons.layers, 'Cubit / Bloc', 'emit, events, undo/redo', AppRoute.bloc),
+    (Icons.account_tree, 'Redux', 'store, reducer, middleware', AppRoute.redux),
+    (Icons.inventory_2, 'DI', 'provider, lazyProvider, overrides', AppRoute.providers),
+    (Icons.timer, 'Timers', 'clock, countdown, stopwatch…', AppRoute.timers),
+    (Icons.park, 'Tree scoping', 'scoped state, shop demo', AppRoute.treeScoping),
+    (Icons.route, 'SignalRouter', 'push/pop, guards, redirects', AppRoute.routerDemo),
+    (Icons.tab, 'BranchedShell', 'per-tab nested routers', AppRoute.branchedShell),
+  ];
+
+  @override
+  Widget build(BuildContext context) {
     return Scaffold(
-      body: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
+      appBar: AppBar(title: const Text('signals demo')),
+      body: GridView.count(
+        crossAxisCount: 2,
+        padding: const EdgeInsets.all(12),
+        mainAxisSpacing: 12,
+        crossAxisSpacing: 12,
+        childAspectRatio: 1.25,
         children: [
-          const SizedBox(height: 64),
-          Center(
-            child: Text(
-              '${counter.count()}',
-              style: const TextStyle(fontSize: 36),
+          for (final (icon, title, subtitle, route) in _cards)
+            _DashboardCard(
+              icon: icon,
+              title: title,
+              subtitle: subtitle,
+              onTap: () => context.routerOf<AppRoute>().push(route),
             ),
+          // replaceAll demo: jumps straight to Timers and RESETS the stack,
+          // so back from there exits instead of returning to the dashboard.
+          _DashboardCard(
+            icon: Icons.link,
+            title: 'Deep link',
+            subtitle: 'replaceAll(Timers) — resets the stack',
+            onTap: () =>
+                context.routerOf<AppRoute>().replaceAll(AppRoute.timers),
           ),
-          for (final (i, value) in counter.countings.value.indexed)
-            rowCount.inherited(
-              // Value, not Signal. Re-read each rebuild, pushed down on change.
-              stateOverride: () => value,
-              builder: (context) => _CountingRow(index: i),
-            ),
-          const Spacer(),
-          Row(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              ElevatedButton(
-                onPressed: counter.createCounting,
-                child: const Text('Add Counting'),
-              ),
-              const SizedBox(width: 16),
-              ElevatedButton(
-                // Guarded — the original threw RangeError on an empty list.
-                onPressed: counter.countings.isEmpty
-                    ? null
-                    : counter.removeFirstCounting,
-                child: const Text('Remove Counting'),
-              ),
-            ],
-          ),
-          const SizedBox(height: 32),
         ],
-      ),
-      floatingActionButton: FloatingActionButton(
-        onPressed: () => counter.incrementBy(5),
-        child: const Icon(Icons.add),
       ),
     );
   }
 }
 
-class _CountingRow extends SignalConsumer {
-  const _CountingRow({required this.index});
+class _DashboardCard extends StatelessWidget {
+  const _DashboardCard({
+    required this.icon,
+    required this.title,
+    required this.subtitle,
+    required this.onTap,
+  });
 
-  final int index;
+  final IconData icon;
+  final String title;
+  final String subtitle;
+  final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
-    // rowCount(context) == of(context).watch(context) — value AND subscription.
-    // This is what `counter()` was missing.
-    final counter = counterProvider(context);
-    final value = rowCount(context);
-
-    return Padding(
-      padding: const EdgeInsets.all(8),
-      child: ElevatedButton(
-        // Single write. The repo is the source of truth; resync carries the
-        // new value back down into this scope on the next frame.
-        onPressed: () => counter.updateCountingAt(index, value + 1),
-        child: Text('index:$index, value:$value'),
+    return Card(
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.all(12),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Icon(icon, color: Theme.of(context).colorScheme.primary),
+              const Spacer(),
+              Text(title, style: Theme.of(context).textTheme.titleMedium),
+              Text(
+                subtitle,
+                style: Theme.of(context).textTheme.bodySmall,
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+              ),
+            ],
+          ),
+        ),
       ),
     );
   }

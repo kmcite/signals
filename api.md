@@ -6,7 +6,7 @@ Barrel file: `lib/signals.dart` exports everything below.
 
 ---
 
-## 1. Reactive core (`lib/injected/reactive_core.dart`)
+## 1. Reactive core (`lib/core/core.dart`, `lib/core/signals.dart`)
 
 ```dart
 abstract class ReadonlySignal<T> {
@@ -72,17 +72,19 @@ bool get isTracking;                     // true inside a running effect, outsid
 T batch<T>(T Function() fn);             // coalesces effect reruns until fn returns
 ```
 
-### `StateInterceptor<T>`
+### `InjectedTransition` & `StateTransformer<T>`
 ```dart
-typedef StateInterceptor<T> = T Function(T current, T next);
+enum InjectedTransition { derive, write, reset }
+
+typedef StateTransformer<T> = T Function(T current, T next, InjectedTransition kind);
 ```
-Return `next` to accept, a modified value to rewrite, or `current` to veto. Used by `Injected`.
+Return `next` to accept, a modified value to rewrite, or `current` to veto. `kind` says which write path produced the transition. Used by `Injected`.
 
 ---
 
-## 2. `Injected<T>` (`lib/injected/injected.dart`, part of reactive_core.dart)
+## 2. `Injected<T>` (`lib/injected/injected.dart`)
 
-A cell driven by a tracked `creator` callback, but also directly mutable — a manual write sticks until the next dependency-driven re-derive overwrites it.
+A cell driven by a tracked `creator` callback, but also directly mutable. Two write paths: **derive** (automatic re-run of `creator` when a dependency changes) and **override** (manual write; sticks until the next successful derive). A failed derive holds the last good value and reports via `onError`/`lastError`. Every transition passes through the optional transformer.
 
 ```dart
 class Injected<T> {
@@ -90,28 +92,33 @@ class Injected<T> {
     T Function() creator, {
     T? initialState,
     void Function(T value)? reaction,
-    StateInterceptor<T>? interceptor,
+    StateTransformer<T>? transformer,
+    void Function(Object error, StackTrace stackTrace)? onError,
     String? name,
   });
 
   String? get name;
+  bool get disposed;
   bool get isOverridden;                 // true if current value came from a manual write
+  Object? get lastError;                 // error of the most recent failed derive, or null
 
   T get value; set value(T next);
   T get state; set state(T next);        // alias for value
+  T call([T Function(T current)? applier]);
   void set(T next);                      // method form of `value =`
+  void override(T next);                 // explicit-override alias for set()
   void update(T Function(T current) updater);
   T peek();
   void reset();                          // discards manual write, resyncs with creator
   Dispose subscribe(void Function(T value) listener);
-  void dispose();
+  void dispose();                        // also disposes the inner signal
 }
 ```
 
 Also exposed via `RM` static factory (`lib/signals.dart`):
 ```dart
 abstract class RM {
-  static Injected<T> inject<T>(T Function() creator, {T? initialState, void Function(T)? effect, StateInterceptor<T>? interceptor, String? name});
+  static Injected<T> inject<T>(T Function() creator, {T? initialState, void Function(T)? effect, StateTransformer<T>? transformer, String? name});
   static InjectedAsync<T> injectFuture<T>(Future<T> Function() creator, {T? initialState, bool autoStart = true, void Function(T)? onData, void Function(Object, StackTrace)? onError, String? name});
   static InjectedAsync<T> injectStream<T>(Stream<T> Function() creator, {...same...});
 }
@@ -510,16 +517,17 @@ Signal<DateTime> dateSignal([DateTime? initial, String? name]);
 ## Module dependency shape
 
 ```
-reactive_core.dart (Signal, Computed, ListSignal, Injected, effect, batch)
-        ├── async_injected.dart / async_state.dart   (InjectedAsync, AsyncState)
-        ├── signal_consumer.dart                     (SignalConsumer, Watch, .watch())
-        │       ├── tree_scoping.dart
-        │       └── router.dart
-        ├── bloc_signal.dart
-        ├── redux.dart
-        └── timer_signals.dart
-riverpod.dart                                        (standalone; own DI, not Injected-based)
-observer/system_observer.dart                        (imports every module above, for typed hooks)
+core/core.dart / core/signals.dart (Signal, Computed, effect, batch, NodeMixin)
+        ├── injected/injected.dart                     (Injected, StateTransformer)
+        ├── injected/async_injected.dart / async_state.dart   (InjectedAsync, AsyncState)
+        ├── signal_consumer/signal_consumer.dart     (SignalConsumer, Watch, .watch())
+        │       ├── tree_scoping/tree_scoping.dart
+        │       └── router/router.dart
+        ├── bloc/bloc.dart
+        ├── redux/redux.dart
+        └── timers/timer_signals.dart
+riverpod/riverpod.dart                                 (standalone; own DI, not Injected-based)
+collections/collections.dart                           (ListSignal, SetSignal, MapSignal)
 ```
 
-All modules are built on the single `Signal`/`effect` primitive — there is no external reactive dependency (no `signals_flutter`, no `flutter_bloc`, no `flutter_riverpod`).
+All modules are built on the single `core/` `Signal`/`effect` primitive — there is no external reactive dependency (no `signals_flutter`, no `flutter_bloc`, no `flutter_riverpod`).

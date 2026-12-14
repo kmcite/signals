@@ -12,9 +12,11 @@ import 'dart:async';
 
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
+import 'package:signals/core/core.dart';
+import 'package:signals/core/debug_events.dart';
+import 'package:signals/core/signals.dart';
 
 import '../collections/collections.dart';
-import '../core/reactive_core.dart';
 import '../signal_consumer/signal_consumer.dart';
 
 // ============================================================
@@ -40,6 +42,9 @@ class _StackEntry<R> {
 // ============================================================
 typedef RouteGuard<R> = FutureOr<R?> Function(R current, R proposed);
 
+/// Every [SignalRouter] created and not yet [SignalRouter.dispose]d.
+final debugRouters = <SignalRouter<dynamic>>{};
+
 class SignalRouter<R> implements RouterConfig<List<R>> {
   SignalRouter({
     required R initialRoute,
@@ -48,14 +53,18 @@ class SignalRouter<R> implements RouterConfig<List<R>> {
     this.useCupertinoPage = false,
     List<RouteGuard<R>> guards = const [],
     BackButtonDispatcher? backButtonDispatcher,
-    String? debugLabel,
+    String? name,
   }) : _initialRoute = initialRoute,
        _guards = List<RouteGuard<R>>.unmodifiable(guards),
        _backButtonDispatcher = backButtonDispatcher,
-       debugLabel = debugLabel ?? 'SignalRouter<$R>' {
-    _stack = listSignal<_StackEntry<R>>([
-      _StackEntry(initialRoute),
-    ], name: this.debugLabel);
+       name = name ?? 'SignalRouter<$R>' {
+    _stack = listSignal<_StackEntry<R>>(
+      [
+        _StackEntry(initialRoute),
+      ],
+      name: this.name,
+    );
+    debugRouters.add(this);
   }
 
   final Widget Function(R route) builder;
@@ -68,7 +77,7 @@ class SignalRouter<R> implements RouterConfig<List<R>> {
   /// transition) instead of the default [MaterialPage].
   final bool useCupertinoPage;
 
-  final String debugLabel;
+  final String name;
 
   final R _initialRoute;
   final List<RouteGuard<R>> _guards;
@@ -134,10 +143,16 @@ class SignalRouter<R> implements RouterConfig<List<R>> {
     if (_disposed) return null;
     final gen = ++_generation;
     final resolved = await _runGuards(untracked(() => current), route);
-    if (resolved == null || gen != _generation || _disposed) return null;
+    if (resolved == null || gen != _generation || _disposed) {
+      if (resolved == null) {
+        emitDebugEvent(kDebugCategoryRouter, '$name guard rejected', '$route');
+      }
+      return null;
+    }
 
     final entry = _StackEntry<R>(resolved);
     _stack.add(entry);
+    emitDebugEvent(kDebugCategoryRouter, '$name push → $resolved');
 
     final result = await entry.popCompleter.future;
     return result is T ? result : null;
@@ -154,7 +169,14 @@ class SignalRouter<R> implements RouterConfig<List<R>> {
     _pendingResults[key] = result;
     try {
       final popped = await nav.maybePop<T>(result);
-      if (!popped) _pendingResults.remove(key);
+      if (popped) {
+        emitDebugEvent(
+          kDebugCategoryRouter,
+          '$name pop ← ${entries.last.route}',
+        );
+      } else {
+        _pendingResults.remove(key);
+      }
     } catch (_) {
       _pendingResults.remove(key);
       rethrow;
@@ -169,11 +191,17 @@ class SignalRouter<R> implements RouterConfig<List<R>> {
         ? entries[entries.length - 2].route
         : entries.last.route;
     final resolved = await _runGuards(below, route);
-    if (resolved == null || gen != _generation || _disposed) return;
+    if (resolved == null || gen != _generation || _disposed) {
+      if (resolved == null) {
+        emitDebugEvent(kDebugCategoryRouter, '$name guard rejected', '$route');
+      }
+      return;
+    }
 
     final live = _entries;
     final old = live.last;
     _stack[live.length - 1] = _StackEntry<R>(resolved);
+    emitDebugEvent(kDebugCategoryRouter, '$name replaceTop → $resolved');
     _pendingResults.remove(old.key);
     old.complete();
   }
@@ -182,13 +210,19 @@ class SignalRouter<R> implements RouterConfig<List<R>> {
     if (_disposed) return;
     final gen = ++_generation;
     final resolved = await _runGuards(untracked(() => current), route);
-    if (resolved == null || gen != _generation || _disposed) return;
+    if (resolved == null || gen != _generation || _disposed) {
+      if (resolved == null) {
+        emitDebugEvent(kDebugCategoryRouter, '$name guard rejected', '$route');
+      }
+      return;
+    }
 
     final removed = _entries;
     batch(() {
       _stack.clear();
       _stack.add(_StackEntry<R>(resolved));
     });
+    emitDebugEvent(kDebugCategoryRouter, '$name replaceAll → $resolved');
     for (final entry in removed) {
       _pendingResults.remove(entry.key);
       entry.complete();
@@ -242,6 +276,7 @@ class SignalRouter<R> implements RouterConfig<List<R>> {
   void dispose() {
     if (_disposed) return;
     _disposed = true;
+    debugRouters.remove(this);
     _generation++;
     _pendingResults.clear();
     for (final entry in _entries) {
@@ -424,7 +459,7 @@ class BranchSpec<R> {
     guards: guards,
     urlFor: urlFor,
     useCupertinoPage: useCupertinoPage,
-    debugLabel: debugLabel ?? 'Branch<$R>',
+    name: debugLabel ?? 'Branch<$R>',
   );
 }
 
@@ -502,7 +537,7 @@ class BranchedShellController {
     }
     _history.remove(branch);
     _history.add(branch);
-    activeBranch.value = branch;
+    activeBranch.set(branch);
     if (_dispatchers.isNotEmpty) _dispatchers[branch].takePriority();
   }
 
@@ -512,7 +547,7 @@ class BranchedShellController {
     if (_disposed || !restoreBranchOnBack || _history.length <= 1) return false;
     _history.removeLast();
     final target = _history.last;
-    activeBranch.value = target;
+    activeBranch.set(target);
     _dispatchers[target].takePriority();
     return true;
   }

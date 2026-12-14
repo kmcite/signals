@@ -7,7 +7,8 @@ library;
 
 import 'dart:async';
 
-import '../core/reactive_core.dart';
+import '../core/signals.dart';
+import '../core/debug_events.dart';
 
 // ─────────────────────────── types ───────────────────────────
 
@@ -22,6 +23,9 @@ typedef Middleware<S, A> = FutureOr<void> Function(
 
 // ─────────────────────────── store ───────────────────────────
 
+/// Every [ReduxStore] created and not yet [ReduxStore.dispose]d.
+final debugStores = <ReduxStore<dynamic, dynamic>>{};
+
 /// A Redux store composed around a private [Signal].
 ///
 /// Implements [ReadonlySignal<S>] to guarantee that outside consumers can only
@@ -32,8 +36,8 @@ class ReduxStore<S, A> implements ReadonlySignal<S> {
     this.reducer, {
     List<Middleware<S, A>> middleware = const [],
     String? name,
-    bool transient = false,
-  }) : _storage = Signal<S>(initialState, name: name, transient: transient) {
+  }) : _storage = Signal<S>(initialState, name: name) {
+    debugStores.add(this);
     _chain = _build(middleware);
   }
 
@@ -94,7 +98,7 @@ class ReduxStore<S, A> implements ReadonlySignal<S> {
   void _apply(A action) {
     final prev = _storage.peek();
     final next = reducer(prev, action);
-    _storage.value = next;
+    _storage.set(next);
   }
 
   /// Derived, memoized slice of state.
@@ -125,6 +129,7 @@ class ReduxStore<S, A> implements ReadonlySignal<S> {
     }
     _cleanups.clear();
     _selectCache.clear();
+    debugStores.remove(this);
     _storage.dispose();
   }
 }
@@ -135,14 +140,12 @@ ReduxStore<S, A> reduxStore<S, A>(
   Reducer<S, A> reducer, {
   List<Middleware<S, A>> middleware = const [],
   String? name,
-  bool transient = false,
 }) {
   return ReduxStore<S, A>(
     initialState,
     reducer,
     middleware: middleware,
     name: name,
-    transient: transient,
   );
 }
 
@@ -153,6 +156,19 @@ Middleware<S, A> logger<S, A>({String tag = 'store'}) => (store, action, next) {
   void done() =>
       print('[$tag] $before --${action.runtimeType}--> ${store.state}');
   final r = next(action);
+  if (r is Future) return r.whenComplete(done);
+  done();
+  return null;
+};
+
+/// Records every dispatch into the [debugEvents] log instead of printing.
+Middleware<S, A> debugMiddleware<S, A>() => (store, action, next) {
+  final r = next(action);
+  void done() => emitDebugEvent(
+    kDebugCategoryRedux,
+    'dispatch: ${store.name ?? 'store'}',
+    '$action → ${store.state}',
+  );
   if (r is Future) return r.whenComplete(done);
   done();
   return null;

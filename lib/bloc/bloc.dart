@@ -21,7 +21,8 @@ import 'dart:io';
 
 import 'package:flutter/foundation.dart';
 
-import '../core/reactive_core.dart';
+import '../core/signals.dart';
+import '../core/debug_events.dart';
 
 typedef EventHandler<E, S> = FutureOr<void> Function(E event, Emitter<S> emit);
 typedef StateEquals<S> = bool Function(S previous, S next);
@@ -103,6 +104,9 @@ class Transition<E, S> extends Change<S> {
   @override
   int get hashCode => Object.hash(currentState, event, nextState);
 }
+
+/// Every [Cubit] created and not yet [Cubit.close]d. Used by the debug UI.
+final debugBlocs = <Cubit<dynamic>>{};
 
 /// ---------------------------------------------------------------------------
 /// Observer
@@ -248,6 +252,67 @@ class LoggingBlocObserver extends BlocObserver {
   }
 }
 
+/// Debug-event observer: records every callback into the [debugEvents] log,
+/// then delegates to [previous] (if any) so installing it doesn't clobber an
+/// already-installed observer.
+class DebugBlocObserver extends BlocObserver {
+  const DebugBlocObserver([this.previous]);
+
+  final BlocObserver? previous;
+
+  @override
+  void onCreate(Cubit cubit) {
+    emitDebugEvent(kDebugCategoryBloc, 'created', '${cubit.runtimeType}');
+    previous?.onCreate(cubit);
+  }
+
+  @override
+  void onEvent(Bloc bloc, Object event) {
+    emitDebugEvent(
+      kDebugCategoryBloc,
+      'event: ${bloc.runtimeType}',
+      '$event',
+    );
+    previous?.onEvent(bloc, event);
+  }
+
+  @override
+  void onTransition(Bloc bloc, Transition transition) {
+    emitDebugEvent(
+      kDebugCategoryBloc,
+      'transition: ${bloc.runtimeType}',
+      '${transition.currentState} → ${transition.nextState}',
+    );
+    previous?.onTransition(bloc, transition);
+  }
+
+  @override
+  void onError(Cubit cubit, Object error, StackTrace stackTrace) {
+    emitDebugEvent(
+      kDebugCategoryBloc,
+      'error: ${cubit.runtimeType}',
+      '$error',
+    );
+    previous?.onError(cubit, error, stackTrace);
+  }
+
+  @override
+  void onClose(Cubit cubit) {
+    emitDebugEvent(kDebugCategoryBloc, 'closed', '${cubit.runtimeType}');
+    previous?.onClose(cubit);
+  }
+
+  @override
+  void onDrop(Bloc bloc, Object event, {required bool wasRestarted}) {
+    emitDebugEvent(
+      kDebugCategoryBloc,
+      wasRestarted ? 'restarted' : 'dropped',
+      '${bloc.runtimeType}: $event',
+    );
+    previous?.onDrop(bloc, event, wasRestarted: wasRestarted);
+  }
+}
+
 /// ---------------------------------------------------------------------------
 /// Emitter
 /// ---------------------------------------------------------------------------
@@ -383,6 +448,7 @@ abstract class Cubit<S> {
   Cubit(S initialState, {String? name, StateEquals<S>? equals})
     : _equals = equals,
       _state = signal<S>(initialState, name: name ?? '$S.state') {
+    debugBlocs.add(this);
     BlocObserver.instance?.onCreate(this);
   }
 
@@ -467,16 +533,16 @@ abstract class Cubit<S> {
     final change = _buildChange(current, newState, event);
     onChange(change);
     BlocObserver.instance?.onChange(this, change);
-    _state.value = newState;
+    _state.set(newState);
   }
 
   /// [Bloc] overrides this to produce a [Transition] when an event is present.
   Change<S> _buildChange(S current, S next, Object? event) =>
       Change<S>(currentState: current, nextState: next);
 
-  /// Writes state without notifications or replay recording. Restoration only
+  /// Writes state without replay recording. Restoration only
   /// — see [HydratedMixin.hydrate].
-  void _setSilently(S newState) => _state.value = newState;
+  void _setSilently(S newState) => _state.set(newState);
 
   @protected
   @mustCallSuper
@@ -523,6 +589,7 @@ abstract class Cubit<S> {
     _controller?.close();
     _controller = null;
     BlocObserver.instance?.onClose(this);
+    debugBlocs.remove(this);
     _state.dispose();
   }
 }

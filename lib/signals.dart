@@ -1,19 +1,22 @@
 /// Barrel export for the whole package: the reactive core ([Signal],
 /// [Computed], [ListSignal], [SetSignal], [MapSignal], [effect], [batch], [Injected]),
-/// the Flutter bindings (`watch`, `Watch`, [SignalConsumer]), and the parallel-API
+/// the Flutter bindings (watch, Watch, [SignalConsumer]), and the parallel-API
 /// modules built on top of it (bloc_signal, redux, riverpod-style DI,
-/// router, timers, tree scoping) — plus a handful of global signal
+/// router, timers, tree scoping) � plus a handful of global signal
 /// factories and mutation extensions.
 library;
 
-import 'core/reactive_core.dart';
+import 'core/core.dart';
+import 'core/signals.dart';
 import 'injected/async_injected.dart';
 import 'injected/injected.dart';
 import 'timers/timer_signals.dart';
 
 export 'bloc/bloc.dart';
 export 'collections/collections.dart';
-export 'core/reactive_core.dart';
+export 'core/core.dart';
+export 'core/signals.dart';
+export 'debug/debug.dart' show DebugOverlay;
 export 'injected/async_injected.dart';
 export 'injected/async_state.dart';
 export 'injected/injected.dart';
@@ -62,14 +65,14 @@ abstract class RM {
     T Function() creator, {
     T? initialState,
     void Function(T value)? effect,
-    StateInterceptor<T>? interceptor,
+    StateTransformer<T>? transformer,
     String? name,
   }) {
     return Injected<T>(
       creator,
       initialState: initialState,
       reaction: effect,
-      interceptor: interceptor,
+      transformer: transformer,
       name: name,
     );
   }
@@ -135,11 +138,13 @@ ClockSignal clockSignal({
   Duration period = const Duration(seconds: 1),
   String? name,
   bool autoStart = true,
+  DateTime Function()? now,
 }) {
   return ClockSignal(
     period: period,
     name: name,
     autoStart: autoStart,
+    now: now,
   );
 }
 

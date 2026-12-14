@@ -9,7 +9,8 @@ import 'dart:async';
 
 import 'package:meta/meta.dart';
 
-import '../core/reactive_core.dart';
+import '../core/signals.dart';
+import '../core/debug_events.dart';
 
 /// ============================================================================
 /// Base Interface
@@ -31,11 +32,11 @@ abstract interface class TimerSignal {
 
 abstract class PeriodicTimerSignal<T> extends Signal<T> implements TimerSignal {
   PeriodicTimerSignal(
-    super.initialValue, {
+    T initialValue, {
     required this.period,
-    super.name,
+    String? name,
     bool autoStart = true,
-  }) {
+  }) : super(initialValue, name: name) {
     if (autoStart) start();
   }
 
@@ -54,12 +55,14 @@ abstract class PeriodicTimerSignal<T> extends Signal<T> implements TimerSignal {
     if (_timer != null) return;
 
     _timer = Timer.periodic(period, (_) => onTick());
+    emitDebugEvent(kDebugCategoryTimer, '$name start');
   }
 
   @override
   void stop() {
     _timer?.cancel();
     _timer = null;
+    emitDebugEvent(kDebugCategoryTimer, '$name stop');
   }
 
   @override
@@ -94,6 +97,7 @@ final class PeriodicSignal<T> extends PeriodicTimerSignal<T> {
   void reset() {
     tick = 0;
     value = builder(0);
+    emitDebugEvent(kDebugCategoryTimer, '$name reset');
   }
 }
 
@@ -106,16 +110,21 @@ final class ClockSignal extends PeriodicTimerSignal<DateTime> {
     super.period = const Duration(seconds: 1),
     super.name,
     super.autoStart,
-  }) : super(DateTime.now());
+    DateTime Function()? now,
+  }) : _now = now ?? DateTime.now,
+       super((now ?? DateTime.now)());
+
+  final DateTime Function() _now;
 
   @override
   void onTick() {
-    value = DateTime.now();
+    value = _now();
   }
 
   @override
   void reset() {
-    value = DateTime.now();
+    value = _now();
+    emitDebugEvent(kDebugCategoryTimer, '$name reset');
   }
 }
 
@@ -143,6 +152,7 @@ final class CountdownSignal extends PeriodicTimerSignal<Duration> {
     if (remaining <= Duration.zero) {
       value = Duration.zero;
       stop();
+      emitDebugEvent(kDebugCategoryTimer, '$name finished');
       return;
     }
 
@@ -152,6 +162,7 @@ final class CountdownSignal extends PeriodicTimerSignal<Duration> {
   @override
   void reset() {
     value = initial;
+    emitDebugEvent(kDebugCategoryTimer, '$name reset');
   }
 }
 
@@ -199,6 +210,7 @@ final class StopwatchSignal extends PeriodicTimerSignal<Duration> {
       ..reset();
 
     value = Duration.zero;
+    emitDebugEvent(kDebugCategoryTimer, '$name reset');
   }
 }
 
@@ -221,5 +233,6 @@ final class HeartbeatSignal extends PeriodicTimerSignal<bool> {
   @override
   void reset() {
     value = false;
+    emitDebugEvent(kDebugCategoryTimer, '$name reset');
   }
 }

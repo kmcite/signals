@@ -1,5 +1,9 @@
-/// Rebuild-on-signal-read for stateless-shaped widgets, built on a custom
-/// [Element] — a direct `markNeedsBuild()` on dependency change, no
+/// Rebuild-on-dependency-read for stateless-shaped widgets, built on a custom
+/// [Element] that mixes in [NodeMixin] — the same reactive-graph API as every
+/// other node in the library, so a [SignalConsumer] rebuilds on *any* node
+/// read in its build (signals, computeds, collections, timers, custom
+/// [Node] subclasses): reads via `link()` subscribe the element, and
+/// [NodeMixin.notify] turns into a direct `markNeedsBuild()` — no
 /// `StatefulWidget`/`State`/`setState()` layer in between. [Watch] is the
 /// ad-hoc form (`Watch((context) => Text('${count()}'))`); [SignalConsumer]
 /// is the subclass form, for when a widget also needs guaranteed one-time
@@ -15,13 +19,14 @@ import 'dart:async';
 
 import 'package:flutter/scheduler.dart';
 import 'package:flutter/widgets.dart';
+import 'package:signals/core/core.dart';
+import 'package:signals/core/signals.dart';
 
-import '../core/reactive_core.dart';
-
-/// Auto-tracking widget backed by a custom Element.
+/// Auto-tracking widget backed by a custom Element that is itself a reactive
+/// [Node].
 ///
-/// Signals read in [build] are tracked implicitly; changes rebuild only
-/// this element. [init] runs once per element with a live context;
+/// Any library node read in [build] is tracked implicitly; changes rebuild
+/// only this element. [init] runs once per element with a live context;
 /// [dispose] runs once at unmount.
 abstract class SignalConsumer extends StatelessWidget {
   const SignalConsumer({super.key});
@@ -72,10 +77,10 @@ class Watch extends SignalConsumer {
 /// `.watch(context)` anywhere else silently returns the current value
 /// without subscribing, which usually manifests as "the UI doesn't
 /// update" — so this asserts loudly in debug mode instead.
-extension WatchExtension<T> on ReadonlySignal<T> {
+extension WatchExtension<T> on Signal<T> {
   T watch(BuildContext context) {
     assert(
-      isTracking,
+      active,
       'watch() called outside a tracked build. Wrap the widget in Watch(...) '
       'or extend SignalConsumer.',
     );
@@ -83,13 +88,17 @@ extension WatchExtension<T> on ReadonlySignal<T> {
   }
 }
 
-class _SignalConsumerElement extends StatelessElement {
+/// The [SignalConsumer]'s element: a [StatelessElement] that is itself a
+/// reactive node. [build] runs inside [NodeMixin.track], so every `link()`ed
+/// read subscribes this element; [NodeMixin.notify] (called when any tracked
+/// node changes) becomes [markNeedsBuild], with a microtask deferral when the
+/// write lands mid-frame.
+class _SignalConsumerElement extends StatelessElement with NodeMixin {
   _SignalConsumerElement(SignalConsumer super.widget);
 
   SignalConsumer get _w => super.widget as SignalConsumer;
 
   bool _initialized = false;
-  Dispose? _stop;
   Map<Object, Object?>? _locals;
 
   T _local<T>(Object key, T Function() create) =>
@@ -105,22 +114,18 @@ class _SignalConsumerElement extends StatelessElement {
   }
 
   @override
-  Widget build() {
-    _stop?.call(); // drop the previous build's subscriptions
-    Widget? child;
-    var tracking = true;
-    _stop = effect(() {
-      if (tracking) {
-        child = super.build(); // widget.build(this), reads tracked
-      } else {
-        _invalidate(); // a dependency changed
-      }
-    });
-    tracking = false;
-    return child!;
+  Widget build() => track(super.build);
+
+  @override
+  String get name => widget.runtimeType.toString();
+
+  @override
+  void notify() {
+    _scheduleRebuild();
+    super.notify();
   }
 
-  void _invalidate() {
+  void _scheduleRebuild() {
     if (!mounted || dirty) return;
     if (SchedulerBinding.instance.schedulerPhase ==
         SchedulerPhase.persistentCallbacks) {
@@ -136,8 +141,7 @@ class _SignalConsumerElement extends StatelessElement {
 
   @override
   void unmount() {
-    _stop?.call();
-    _stop = null;
+    dispose(); // NodeMixin.dispose: sever tracked edges
     _w.dispose(this);
     _locals = null;
     super.unmount();
